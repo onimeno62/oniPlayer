@@ -43,6 +43,7 @@ import com.example.ui.library.model.parseDashboardSections
 import com.example.ui.screens.*
 import com.example.ui.theme.OniSkin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 private const val KEY_RESUME = "continue_listening_hero"
@@ -102,11 +103,15 @@ fun LibraryDashboardScreen(
     onPlayNext: (SongEntity) -> Unit,
     onAddToQueue: (SongEntity) -> Unit,
     onToggleFavorite: (SongEntity) -> Unit,
-    position: Long,
-    duration: Long,
-    isPreparing: Boolean,
+    position: Long = 0L,
+    duration: Long = 0L,
+    isPreparing: Boolean = false,
     beatEnergy: Float = 0f,
     nowPlayingEffect: Int = 1,
+    positionFlow: StateFlow<Long>? = null,
+    durationFlow: StateFlow<Long>? = null,
+    isPreparingFlow: StateFlow<Boolean>? = null,
+    beatEnergyFlow: StateFlow<Float>? = null,
     onTogglePlayPause: () -> Unit,
     onReplay: () -> Unit,
     onOpenPlayer: () -> Unit,
@@ -264,33 +269,27 @@ fun LibraryDashboardScreen(
                         when (pref.section) {
                             DashboardSection.RESUME -> if (heroSong != null) {
                                 item(key = KEY_RESUME) {
-                                    val active = currentSong?.id == heroSong.id
-                                    Column(verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
-                                        ContinueListeningHeroV2(
-                                            song = heroSong,
-                                            isPlaying = isPlaying && active,
-                                            position = if (active) position else 0L,
-                                            duration = if (active) duration else heroSong.duration,
-                                            onPlayPauseClick = {
-                                                if (active) onTogglePlayPause() else onPlaySong(heroSong, songs)
-                                            },
-                                            onOpenNowPlaying = onOpenPlayer,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = OniSkin.spacing.screenHorizontal),
-                                            isPreparing = active && isPreparing,
-                                            beatEnergy = if (active) beatEnergy else 0f,
-                                            visualEffect = if (active) nowPlayingEffect else 0,
-                                            onReplayClick = if (active) onReplay else null
-                                        )
-                                        if (jumpBackLabel != null) {
-                                            JumpBackChip(
-                                                label = jumpBackLabel,
-                                                onClick = onJumpBack,
-                                                modifier = Modifier.padding(horizontal = OniSkin.spacing.screenHorizontal)
-                                            )
-                                        }
-                                    }
+                                    ContinueListeningHeroHost(
+                                        heroSong = heroSong,
+                                        currentSongId = currentSong?.id,
+                                        isPlaying = isPlaying,
+                                        fallbackPosition = position,
+                                        fallbackDuration = duration,
+                                        fallbackPreparing = isPreparing,
+                                        fallbackBeatEnergy = beatEnergy,
+                                        positionFlow = positionFlow,
+                                        durationFlow = durationFlow,
+                                        isPreparingFlow = isPreparingFlow,
+                                        beatEnergyFlow = beatEnergyFlow,
+                                        nowPlayingEffect = nowPlayingEffect,
+                                        onPlayPauseClick = {
+                                            if (currentSong?.id == heroSong.id) onTogglePlayPause() else onPlaySong(heroSong, songs)
+                                        },
+                                        onReplay = onReplay,
+                                        onOpenNowPlaying = onOpenPlayer,
+                                        jumpBackLabel = jumpBackLabel,
+                                        onJumpBack = onJumpBack
+                                    )
                                 }
                             }
 
@@ -420,6 +419,77 @@ fun LibraryDashboardScreen(
             },
             onDismiss = { showCustomize = false }
         )
+    }
+}
+
+@Composable
+private fun ContinueListeningHeroHost(
+    heroSong: SongEntity,
+    currentSongId: String?,
+    isPlaying: Boolean,
+    fallbackPosition: Long,
+    fallbackDuration: Long,
+    fallbackPreparing: Boolean,
+    fallbackBeatEnergy: Float,
+    positionFlow: StateFlow<Long>?,
+    durationFlow: StateFlow<Long>?,
+    isPreparingFlow: StateFlow<Boolean>?,
+    beatEnergyFlow: StateFlow<Float>?,
+    nowPlayingEffect: Int,
+    onPlayPauseClick: () -> Unit,
+    onReplay: () -> Unit,
+    onOpenNowPlaying: () -> Unit,
+    jumpBackLabel: String?,
+    onJumpBack: () -> Unit
+) {
+    val active = currentSongId == heroSong.id
+    val position = if (active && positionFlow != null) {
+        positionFlow.collectAsStateWithLifecycle().value
+    } else if (active) {
+        fallbackPosition
+    } else 0L
+
+    val duration = if (active && durationFlow != null) {
+        durationFlow.collectAsStateWithLifecycle().value
+    } else if (active) {
+        fallbackDuration
+    } else heroSong.duration
+
+    val isPreparing = if (active && isPreparingFlow != null) {
+        isPreparingFlow.collectAsStateWithLifecycle().value
+    } else {
+        active && fallbackPreparing
+    }
+
+    val beatEnergy = if (active && beatEnergyFlow != null) {
+        beatEnergyFlow.collectAsStateWithLifecycle().value
+    } else if (active) {
+        fallbackBeatEnergy
+    } else 0f
+
+    Column(verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
+        ContinueListeningHeroV2(
+            song = heroSong,
+            isPlaying = isPlaying && active,
+            position = position,
+            duration = duration,
+            onPlayPauseClick = onPlayPauseClick,
+            onOpenNowPlaying = onOpenNowPlaying,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = OniSkin.spacing.screenHorizontal),
+            isPreparing = isPreparing,
+            beatEnergy = beatEnergy,
+            visualEffect = if (active) nowPlayingEffect else 0,
+            onReplayClick = if (active) onReplay else null
+        )
+        if (jumpBackLabel != null) {
+            JumpBackChip(
+                label = jumpBackLabel,
+                onClick = onJumpBack,
+                modifier = Modifier.padding(horizontal = OniSkin.spacing.screenHorizontal)
+            )
+        }
     }
 }
 
@@ -705,9 +775,9 @@ private fun MadeForYouGrid(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
             MixCard(
-                title = "Discover",
+                title = "Unheard",
                 subtitle = if (neverPlayed.isEmpty()) "You've heard everything" else "${neverPlayed.size} never played",
-                icon = Icons.Default.Explore,
+                icon = Icons.Default.AutoAwesome,
                 tint = teal,
                 isEmpty = neverPlayed.isEmpty(),
                 onClick = { onSelectCategory(CAT_NEVER) },

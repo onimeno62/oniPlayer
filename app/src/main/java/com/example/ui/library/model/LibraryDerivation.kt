@@ -56,15 +56,21 @@ fun List<SongEntity>.toArtistUiModels(summaries: List<ArtistSummaryEntity> = emp
 fun List<SongEntity>.toFolderUiModels(): List<FolderUiModel> {
     return groupBy { song ->
         try {
-            File(song.filePath).parentFile?.name ?: "Internal"
+            File(song.filePath).parentFile?.absolutePath ?: "Internal"
         } catch (e: Exception) {
             "Internal"
         }
-    }.map { (folderName, songsInGroup) ->
+    }.map { (folderPath, songsInGroup) ->
+        val displayName = try {
+            if (folderPath == "Internal") "Internal"
+            else File(folderPath).name.ifBlank { folderPath }
+        } catch (e: Exception) {
+            folderPath
+        }
         val artworkUri = songsInGroup.firstNotNullOfOrNull { it.albumArtUri?.takeIf { uri -> uri.isNotBlank() } }
         FolderUiModel(
-            folderPath = folderName,
-            displayName = folderName,
+            folderPath = folderPath,
+            displayName = displayName,
             songCount = songsInGroup.size,
             artworkUri = artworkUri
         )
@@ -73,7 +79,7 @@ fun List<SongEntity>.toFolderUiModels(): List<FolderUiModel> {
 
 fun List<SongEntity>.toGenreUiModels(): List<GenreUiModel> {
     return groupBy { song ->
-        song.genre.ifEmpty { "General" }
+        song.displayGenre.ifBlank { "General" }
     }.map { (genre, songsInGroup) ->
         val artworkUri = songsInGroup.firstNotNullOfOrNull { it.albumArtUri?.takeIf { uri -> uri.isNotBlank() } }
         GenreUiModel(

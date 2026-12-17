@@ -8,13 +8,10 @@ import com.example.data.entity.SongEntity
 import com.example.data.entity.EqualizerPresetEntity
 import com.example.data.entity.PlaylistEntity
 import com.example.data.entity.ArtistSummaryEntity
-import com.example.data.entity.FollowedArtistEntity
-import com.example.data.entity.FollowedArtistReleaseEntity
-import com.example.data.entity.DownloadTaskEntity
 
 @Database(
-    entities = [SongEntity::class, EqualizerPresetEntity::class, PlaylistEntity::class, ArtistSummaryEntity::class, FollowedArtistEntity::class, FollowedArtistReleaseEntity::class, DownloadTaskEntity::class],
-    version = 8,
+    entities = [SongEntity::class, EqualizerPresetEntity::class, PlaylistEntity::class, ArtistSummaryEntity::class],
+    version = 9,
     exportSchema = false
 )
 abstract class OniDatabase : RoomDatabase() {
@@ -80,6 +77,14 @@ abstract class OniDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(database: androidx.sqlite.db.SupportSQLiteDatabase) {
+                database.execSQL("DROP TABLE IF EXISTS followed_artists")
+                database.execSQL("DROP TABLE IF EXISTS followed_artist_releases")
+                database.execSQL("DROP TABLE IF EXISTS download_tasks")
+            }
+        }
+
         @Volatile
         private var INSTANCE: OniDatabase? = null
 
@@ -90,7 +95,7 @@ abstract class OniDatabase : RoomDatabase() {
                     OniDatabase::class.java,
                     "oni_player_database"
                 )
-                .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance

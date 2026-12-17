@@ -8,6 +8,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -16,11 +20,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.ui.theme.OniSkin
 
 @Composable
@@ -38,6 +44,9 @@ fun OniArtwork(
 ) {
     val sizeModifier = if (size != null) Modifier.size(size) else Modifier
     val artworkSemantics = if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier
+    val context = LocalContext.current
+    var showPlaceholder by remember(artworkUri) { mutableStateOf(true) }
+
     Box(modifier = modifier.then(sizeModifier), contentAlignment = Alignment.Center) {
         if (showGlow && OniSkin.artwork.glowAlpha > 0f) {
             Box(
@@ -52,12 +61,33 @@ fun OniArtwork(
             )
         }
         Box(
-            modifier = Modifier.matchParentSize().then(if (elevation > 0.dp) Modifier.shadow(elevation, shape) else Modifier).clip(shape).background(OniSkin.colors.surfaceVariant).border(1.dp, OniSkin.colors.outline.copy(alpha = 0.25f), shape).then(artworkSemantics),
+            modifier = Modifier
+                .matchParentSize()
+                .then(if (elevation > 0.dp) Modifier.shadow(elevation, shape) else Modifier)
+                .clip(shape)
+                .background(OniSkin.colors.surfaceVariant)
+                .border(1.dp, OniSkin.colors.outline.copy(alpha = 0.25f), shape)
+                .then(artworkSemantics),
             contentAlignment = Alignment.Center
         ) {
             if (!artworkUri.isNullOrBlank()) {
-                SubcomposeAsyncImage(model = artworkUri, contentDescription = null, modifier = Modifier.matchParentSize(), contentScale = contentScale, loading = { ArtworkPlaceholder(size, placeholder) }, error = { ArtworkPlaceholder(size, placeholder) })
-            } else {
+                val request = remember(context, artworkUri) {
+                    ImageRequest.Builder(context)
+                        .data(artworkUri)
+                        .crossfade(true)
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    modifier = Modifier.matchParentSize(),
+                    contentScale = contentScale,
+                    onLoading = { showPlaceholder = true },
+                    onSuccess = { showPlaceholder = false },
+                    onError = { showPlaceholder = true }
+                )
+            }
+            if (artworkUri.isNullOrBlank() || showPlaceholder) {
                 ArtworkPlaceholder(size, placeholder)
             }
         }

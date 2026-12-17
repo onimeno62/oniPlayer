@@ -101,6 +101,7 @@ enum class ShuffleType {
     }
 }
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 data class PlaybackState(
     val currentSong: SongEntity?,
     val isPlaying: Boolean,

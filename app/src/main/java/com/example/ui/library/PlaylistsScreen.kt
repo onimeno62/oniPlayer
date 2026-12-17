@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -57,8 +58,10 @@ fun PlaylistsScreen(
                 initialFirstVisibleItemIndex = gridIndex,
                 initialFirstVisibleItemScrollOffset = gridOffset
             )
-            LaunchedEffect(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) {
-                onGridScroll(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+            LaunchedEffect(gridState) {
+                snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+                    .distinctUntilChanged()
+                    .collect { (index, offset) -> onGridScroll(index, offset) }
             }
 
             LazyVerticalGrid(
@@ -113,8 +116,10 @@ fun PlaylistsScreen(
                 initialFirstVisibleItemIndex = listIndex,
                 initialFirstVisibleItemScrollOffset = listOffset
             )
-            LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
-                onListScroll(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            LaunchedEffect(listState) {
+                snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+                    .distinctUntilChanged()
+                    .collect { (index, offset) -> onListScroll(index, offset) }
             }
 
             LazyColumn(

@@ -1,8 +1,6 @@
 package com.example.playback
 
-import android.content.ContentResolver
 import android.content.Context
-import android.content.ContextWrapper
 import android.media.audiofx.AudioEffect
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
@@ -18,11 +16,6 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
-import androidx.media3.exoplayer.audio.AudioOffloadSupport
-import androidx.media3.exoplayer.audio.AudioRendererEventListener
-import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.media3.exoplayer.source.ShuffleOrder
@@ -31,6 +24,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import androidx.media3.common.util.UnstableApi
 import java.util.concurrent.atomic.AtomicBoolean
@@ -63,7 +57,7 @@ import kotlinx.coroutines.sync.withLock
 
 /** Service-owned playback engine. The Activity and ViewModels never own ExoPlayer. */
 
-@OptIn(UnstableApi::class)
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackController(private val service: MediaSessionService) {
     companion object {
         const val SET_QUEUE = "com.example.oniplayer.SET_QUEUE"
@@ -132,38 +126,7 @@ class PlaybackController(private val service: MediaSessionService) {
         }
     )
 
-    private class MediaSessionSafeContext(base: Context) : ContextWrapper(base) {
-        private val safeResolver = object : ContentResolver(base) {}
-        override fun getContentResolver(): ContentResolver = safeResolver
-    }
-
     private val renderersFactory = object : DefaultRenderersFactory(context) {
-        override fun buildAudioRenderers(
-            context: Context,
-            extensionRendererMode: Int,
-            mediaCodecSelector: MediaCodecSelector,
-            enableDecoderFallback: Boolean,
-            audioSink: AudioSink,
-            eventHandler: Handler,
-            eventListener: AudioRendererEventListener,
-            out: ArrayList<Renderer>
-        ) {
-            val softwareFirstSelector = MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
-                mediaCodecSelector.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
-                    .sortedBy { codecInfo -> if (codecInfo.softwareOnly) 0 else 1 }
-            }
-            super.buildAudioRenderers(
-                context,
-                extensionRendererMode,
-                softwareFirstSelector,
-                false,
-                audioSink,
-                eventHandler,
-                eventListener,
-                out
-            )
-        }
-
         override fun buildVideoRenderers(
             context: Context,
             extensionRendererMode: Int,
@@ -197,18 +160,8 @@ class PlaybackController(private val service: MediaSessionService) {
         ) {
         }
 
-        override fun buildAudioSink(
-            context: Context,
-            enableFloatOutput: Boolean,
-            enableAudioTrackPlaybackParams: Boolean
-        ): AudioSink {
-            return DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(false)
-                .setAudioOffloadSupportProvider { _, _ -> AudioOffloadSupport.DEFAULT_UNSUPPORTED }
-                .build()
-        }
     }.apply {
-        setEnableDecoderFallback(false)
+        setEnableDecoderFallback(true)
         setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
     }
 
@@ -225,7 +178,7 @@ class PlaybackController(private val service: MediaSessionService) {
         .setTrackSelector(trackSelector)
         .setHandleAudioBecomingNoisy(true)
         .build()
-    val mediaSession = MediaSession.Builder(MediaSessionSafeContext(service), player)
+    val mediaSession = MediaSession.Builder(service, player)
         .setId("oni_session_${System.identityHashCode(this)}")
         .setCallback(SessionCallback())
         .setMediaButtonPreferences(
@@ -256,6 +209,7 @@ class PlaybackController(private val service: MediaSessionService) {
     private var crossfadeEnabled = false
     private var crossfadeDurationMs = 0L
     private var crossfadeJob: Job? = null
+    private var crossfadeWatcherJob: Job? = null
     private var crossfadeAtBoundary = false
     private var delayedAdvancePending = false
     private var appliedAudioFocus: Boolean? = null
@@ -274,6 +228,7 @@ class PlaybackController(private val service: MediaSessionService) {
                 crossfadeJob?.cancel()
                 crossfadeJob = null
             }
+            syncCrossfadeWatcher()
             publish()
             savePlaybackState()
         }
@@ -389,12 +344,7 @@ class PlaybackController(private val service: MediaSessionService) {
                 crossfadeEnabled = prefs[booleanPreferencesKey("crossfade_enabled")] ?: false
                 crossfadeDurationMs = (prefs[intPreferencesKey("crossfade_duration_seconds")] ?: 5)
                     .coerceIn(0, 30) * 1000L
-            }
-        }
-        scope.launch {
-            while (isActive && !isReleased) {
-                updateCrossfadeVolume()
-                delay(50L)
+                syncCrossfadeWatcher()
             }
         }
         restorePlaybackState()
@@ -814,6 +764,7 @@ class PlaybackController(private val service: MediaSessionService) {
             crossfadeAtBoundary = false
             player.volume = 1f
         }
+        syncCrossfadeWatcher()
     }
 
     fun setCrossfadeDuration(seconds: Int) {
@@ -824,6 +775,23 @@ class PlaybackController(private val service: MediaSessionService) {
             crossfadeJob = null
             crossfadeAtBoundary = false
             player.volume = 1f
+        }
+        syncCrossfadeWatcher()
+    }
+
+    private fun syncCrossfadeWatcher() {
+        val shouldWatch = !isReleased && crossfadeEnabled && crossfadeDurationMs > 0L && player.isPlaying
+        if (shouldWatch) {
+            if (crossfadeWatcherJob?.isActive == true) return
+            crossfadeWatcherJob = scope.launch {
+                while (isActive && !isReleased && crossfadeEnabled && crossfadeDurationMs > 0L && player.isPlaying) {
+                    updateCrossfadeVolume()
+                    delay(50L)
+                }
+            }
+        } else {
+            crossfadeWatcherJob?.cancel()
+            crossfadeWatcherJob = null
         }
     }
 
@@ -1138,14 +1106,14 @@ class PlaybackController(private val service: MediaSessionService) {
     internal fun handleCustomCommand(command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
         val result = SettableFuture.create<SessionResult>()
         if (isReleased) {
-            result.set(SessionResult(SessionResult.RESULT_ERROR_SESSION_DISCONNECTED))
+            result.set(SessionResult(SessionError.ERROR_SESSION_DISCONNECTED))
             return result
         }
         scope.launch {
             try {
                 commandMutex.withLock {
                     if (isReleased) {
-                        result.set(SessionResult(SessionResult.RESULT_ERROR_SESSION_DISCONNECTED))
+                        result.set(SessionResult(SessionError.ERROR_SESSION_DISCONNECTED))
                         return@launch
                     }
                     when (command.customAction) {
@@ -1178,14 +1146,14 @@ class PlaybackController(private val service: MediaSessionService) {
                         PRESET -> args.getBundle(PRESET_DATA)?.let { p -> applyPreset(EqualizerPresetEntity(p.getString("name", "Custom"), p.getBoolean("isCustom"), p.getFloat("band60Hz"), p.getFloat("band230Hz"), p.getFloat("band910Hz"), p.getFloat("band4kHz"), p.getFloat("band14kHz"), p.getFloat("bassBoost"), p.getFloat("virtualizer"))) }
                     }
                     if (isReleased) {
-                        result.set(SessionResult(SessionResult.RESULT_ERROR_SESSION_DISCONNECTED))
+                        result.set(SessionResult(SessionError.ERROR_SESSION_DISCONNECTED))
                     } else {
                         result.set(SessionResult(SessionResult.RESULT_SUCCESS))
                     }
                 }
             } catch (t: Throwable) {
                 if (isReleased || t is kotlinx.coroutines.CancellationException) {
-                    result.set(SessionResult(SessionResult.RESULT_ERROR_SESSION_DISCONNECTED))
+                    result.set(SessionResult(SessionError.ERROR_SESSION_DISCONNECTED))
                 } else {
                     result.setException(t)
                 }
@@ -1213,6 +1181,10 @@ class PlaybackController(private val service: MediaSessionService) {
 
     fun release() {
         if (!_isReleased.compareAndSet(false, true)) return
+        crossfadeWatcherJob?.cancel()
+        crossfadeWatcherJob = null
+        crossfadeJob?.cancel()
+        crossfadeJob = null
         player.removeListener(playerListener)
         playbackDelayController.release()
         audioEffectsController.release()

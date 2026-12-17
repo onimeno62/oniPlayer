@@ -5,9 +5,6 @@ import com.example.data.entity.SongEntity
 import com.example.data.entity.EqualizerPresetEntity
 import com.example.data.entity.PlaylistEntity
 import com.example.data.entity.ArtistSummaryEntity
-import com.example.data.entity.FollowedArtistEntity
-import com.example.data.entity.FollowedArtistReleaseEntity
-import com.example.data.entity.DownloadTaskEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -97,54 +94,5 @@ interface SongDao {
 
     @Query("DELETE FROM artist_summaries WHERE artistName = :artistName")
     suspend fun deleteArtistSummary(artistName: String)
-
-    // --- Followed Artist Queries ---
-    @Query("SELECT * FROM followed_artists ORDER BY followedAt DESC")
-    fun getFollowedArtists(): Flow<List<FollowedArtistEntity>>
-
-    @Query("SELECT * FROM followed_artists WHERE canonicalArtistId = :canonicalArtistId LIMIT 1")
-    suspend fun getFollowedArtist(canonicalArtistId: String): FollowedArtistEntity?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertFollowedArtist(artist: FollowedArtistEntity)
-
-    @Query("DELETE FROM followed_artists WHERE canonicalArtistId = :canonicalArtistId")
-    suspend fun deleteFollowedArtist(canonicalArtistId: String)
-
-    @Query("""
-        UPDATE followed_artists
-        SET lastReleaseCheckAt = :checkedAt,
-            lastSeenReleaseId = :lastSeenReleaseId
-        WHERE canonicalArtistId = :canonicalArtistId
-    """)
-    suspend fun updateFollowedArtistReleaseSync(
-        canonicalArtistId: String,
-        checkedAt: Long,
-        lastSeenReleaseId: String?
-    )
-    // --- Followed Artist Release Queries ---
-    @Query("SELECT * FROM followed_artist_releases ORDER BY releaseDate DESC, firstSeenAt DESC")
-    fun getFollowedArtistReleases(): Flow<List<FollowedArtistReleaseEntity>>
-
-    @Query("SELECT * FROM followed_artist_releases WHERE canonicalArtistId IN (:artistIds) ORDER BY releaseDate DESC, firstSeenAt DESC")
-    fun getFollowedArtistReleasesForArtists(artistIds: List<String>): Flow<List<FollowedArtistReleaseEntity>>
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertFollowedArtistReleases(releases: List<FollowedArtistReleaseEntity>)
-    // --- Download Tasks ---
-    @Query("SELECT * FROM download_tasks ORDER BY createdAt DESC")
-    fun getDownloadTasks(): Flow<List<DownloadTaskEntity>>
-
-    @Query("SELECT * FROM download_tasks WHERE id = :id LIMIT 1")
-    suspend fun getDownloadTask(id: String): DownloadTaskEntity?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsertDownloadTask(task: DownloadTaskEntity)
-
-    @Query("UPDATE download_tasks SET status = :status, progressPercent = :progressPercent, bytesDownloaded = :bytesDownloaded, totalBytes = :totalBytes, errorMessage = :errorMessage, updatedAt = :updatedAt, localUri = :localUri, completedAt = :completedAt WHERE id = :id")
-    suspend fun updateDownloadProgress(id: String, status: String, progressPercent: Int, bytesDownloaded: Long, totalBytes: Long, errorMessage: String?, updatedAt: Long, localUri: String?, completedAt: Long?)
-
-    @Query("DELETE FROM download_tasks WHERE id = :id")
-    suspend fun deleteDownloadTask(id: String)
 }
 

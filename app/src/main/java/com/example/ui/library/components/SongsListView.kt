@@ -19,6 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,11 +64,15 @@ fun SongsListView(
         initialFirstVisibleItemIndex = viewModel.libraryScrollIndex,
         initialFirstVisibleItemScrollOffset = viewModel.libraryScrollOffset
     )
-    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
-        viewModel.libraryScrollIndex = listState.firstVisibleItemIndex
-        viewModel.libraryScrollOffset = listState.firstVisibleItemScrollOffset
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .distinctUntilChanged()
+            .collect { (index, offset) ->
+                viewModel.libraryScrollIndex = index
+                viewModel.libraryScrollOffset = offset
+            }
     }
-    LaunchedEffect(currentSong) {
+    LaunchedEffect(currentSong?.id) {
         val id = currentSong?.id ?: return@LaunchedEffect
         if (!listState.isScrollInProgress) {
             val index = songs.indexOfFirst { it.id == id }

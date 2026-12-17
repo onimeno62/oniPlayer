@@ -163,16 +163,22 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
 
     // Calculations of categories data counts
     val uniqueFolders = remember(songs) {
-        songs.groupBy { File(it.filePath).parentFile?.name ?: "Internal" }
+        songs.groupBy {
+            try {
+                File(it.filePath).parentFile?.absolutePath ?: "Internal"
+            } catch (_: Exception) {
+                "Internal"
+            }
+        }
     }
     val uniqueAlbums = remember(songs) {
-        songs.groupBy { it.album.ifEmpty { "Unknown Album" } }
+        songs.groupBy { it.displayAlbum.ifBlank { "Unknown Album" } }
     }
     val uniqueArtists = remember(songs) {
-        songs.groupBy { it.artist.ifEmpty { "Unknown Artist" } }
+        songs.groupBy { it.displayArtist.ifBlank { "Unknown Artist" } }
     }
     val uniqueGenres = remember(songs) {
-        songs.groupBy { it.genre.ifEmpty { "General" } }
+        songs.groupBy { it.displayGenre.ifBlank { "General" } }
     }
     val mostPlayedSongs = remember(songs) {
         songs.filter { it.playCount > 0 }.sortedByDescending { it.playCount }
@@ -212,9 +218,10 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
             songs
         } else {
             songs.filter {
-                it.title.contains(searchQuery, ignoreCase = true) ||
-                it.artist.contains(searchQuery, ignoreCase = true) ||
-                it.album.contains(searchQuery, ignoreCase = true)
+                it.displayTitle.contains(searchQuery, ignoreCase = true) ||
+                it.displayArtist.contains(searchQuery, ignoreCase = true) ||
+                it.displayAlbum.contains(searchQuery, ignoreCase = true) ||
+                it.displayGenre.contains(searchQuery, ignoreCase = true)
             }
         }
 
@@ -355,7 +362,7 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
             isScanning = isScanning,
             showOptionsMenu = { showOptionsMenu = true },
             onRescan = triggerScanWithPermission,
-            onOpenSearch = { viewModel.setActiveCategoryIndex(11) },
+            onOpenSearch = { viewModel.openSearch() },
             onSelectCategory = { viewModel.setActiveCategoryIndex(it) },
             onPlaySong = { song, songList -> viewModel.playSong(song, songList) },
             onShowTrackMenu = { songForMenu = it },
@@ -382,6 +389,8 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
             val displaySubTitle = when {
                 selectedGroup != null -> {
                     when (activeCategoryIndex) {
+                        1 -> folderUiModels.find { it.folderPath == selectedGroup }?.displayName
+                            ?: File(selectedGroup!!).name.ifBlank { selectedGroup!! }
                         2 -> albumUiModels.find { it.albumKey == selectedGroup }?.title ?: selectedGroup!!
                         3 -> artistUiModels.find { it.artistKey == selectedGroup }?.name ?: selectedGroup!!
                         else -> selectedGroup!!
@@ -566,7 +575,7 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
                                 FoldersScreen(
                                     folders = folderUiModels,
                                     layoutMode = layoutMode,
-                                    onFolderClick = { viewModel.setSelectedGroup(it.displayName) },
+                                    onFolderClick = { viewModel.setSelectedGroup(it.folderPath) },
                                     gridIndex = viewModel.groupedGridIndex,
                                     gridOffset = viewModel.groupedGridOffset,
                                     onGridScroll = { i, o -> viewModel.groupedGridIndex = i; viewModel.groupedGridOffset = o },

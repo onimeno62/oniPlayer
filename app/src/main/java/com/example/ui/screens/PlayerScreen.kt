@@ -118,24 +118,38 @@ fun PlayerScreen(
 
     val song = uiState.currentSong
 
-    // Calculate active and upcoming line preview if synced lyrics are present.
-    val (currentLyricLine, nextLyricLine, thirdLyricLine) = remember(song?.lyrics, uiState.position) {
+    // Parse lyrics only when track or lyric text changes, so 200ms position ticks stay O(log N) / O(N).
+    val parsedLyrics = remember(song?.id, song?.lyrics) {
         val lyrics = song?.lyrics
         if (!lyrics.isNullOrBlank() && LyricsHelper.isSynced(lyrics)) {
-            val parsed = LyricsHelper.parseLrc(lyrics).filter { it.text.isNotBlank() }
-            if (parsed.isEmpty()) {
-                Triple(null, null, null)
-            } else {
-                val idx = LyricsHelper.getActiveLineIndex(parsed, uiState.position)
-                val activeIdx = if (idx >= 0) idx else 0
-                val curr = parsed.getOrNull(activeIdx)?.text
-                val next = parsed.getOrNull(activeIdx + 1)?.text
-                val third = parsed.getOrNull(activeIdx + 2)?.text
-                Triple(curr, next, third)
-            }
-        } else if (!lyrics.isNullOrBlank()) {
-            val plainLines = lyrics.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            Triple(plainLines.getOrNull(0), plainLines.getOrNull(1), plainLines.getOrNull(2))
+            LyricsHelper.parseLrc(lyrics).filter { it.text.isNotBlank() }
+        } else {
+            emptyList()
+        }
+    }
+    val plainLyricLines = remember(song?.id, song?.lyrics) {
+        val lyrics = song?.lyrics
+        if (!lyrics.isNullOrBlank() && !LyricsHelper.isSynced(lyrics)) {
+            lyrics.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        } else {
+            emptyList()
+        }
+    }
+    val (currentLyricLine, nextLyricLine, thirdLyricLine) = remember(parsedLyrics, plainLyricLines, uiState.position) {
+        if (parsedLyrics.isNotEmpty()) {
+            val idx = LyricsHelper.getActiveLineIndex(parsedLyrics, uiState.position)
+            val activeIdx = if (idx >= 0) idx else 0
+            Triple(
+                parsedLyrics.getOrNull(activeIdx)?.text,
+                parsedLyrics.getOrNull(activeIdx + 1)?.text,
+                parsedLyrics.getOrNull(activeIdx + 2)?.text
+            )
+        } else if (plainLyricLines.isNotEmpty()) {
+            Triple(
+                plainLyricLines.getOrNull(0),
+                plainLyricLines.getOrNull(1),
+                plainLyricLines.getOrNull(2)
+            )
         } else {
             Triple(null, null, null)
         }
@@ -199,9 +213,9 @@ fun PlayerScreen(
             },
             onOpenFileLocation = {
                 song?.let {
-                    val folderName = java.io.File(it.filePath).parentFile?.name ?: "Internal"
+                    val folderPath = java.io.File(it.filePath).parentFile?.absolutePath ?: "Internal"
                     viewModel.setActiveCategoryIndex(1)
-                    viewModel.setSelectedGroup(folderName)
+                    viewModel.setSelectedGroup(folderPath)
                     viewModel.selectTab(0)
                 }
                 showMenuModal = false

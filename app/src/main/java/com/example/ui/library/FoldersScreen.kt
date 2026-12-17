@@ -18,6 +18,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -62,8 +64,10 @@ fun FoldersScreen(
                 initialFirstVisibleItemIndex = gridIndex,
                 initialFirstVisibleItemScrollOffset = gridOffset
             )
-            LaunchedEffect(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) {
-                onGridScroll(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
+            LaunchedEffect(gridState) {
+                snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+                    .distinctUntilChanged()
+                    .collect { (index, offset) -> onGridScroll(index, offset) }
             }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
@@ -167,8 +171,10 @@ fun FoldersScreen(
                 initialFirstVisibleItemIndex = listIndex,
                 initialFirstVisibleItemScrollOffset = listOffset
             )
-            LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
-                onListScroll(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            LaunchedEffect(listState) {
+                snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+                    .distinctUntilChanged()
+                    .collect { (index, offset) -> onListScroll(index, offset) }
             }
             LazyColumn(
                 state = listState,

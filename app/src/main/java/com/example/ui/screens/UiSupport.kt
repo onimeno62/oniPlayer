@@ -103,7 +103,17 @@ fun PlaylistPickerBottomSheet(
                 verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
             ) {
                 items(playlists, key = { it.id }) { playlist ->
-                    val containsSong = playlist.songIdsJson.contains("\"" + song.id + "\"")
+                    val playlistSongIds = remember(playlist.id, playlist.songIdsJson) {
+                        runCatching {
+                            val array = org.json.JSONArray(playlist.songIdsJson)
+                            buildSet(array.length()) {
+                                for (i in 0 until array.length()) {
+                                    add(array.optString(i))
+                                }
+                            }
+                        }.getOrDefault(emptySet())
+                    }
+                    val containsSong = song.id in playlistSongIds
                     OniSurface(variant = if (containsSong) OniSurfaceVariant.Elevated else OniSurfaceVariant.Soft, shape = OniSkin.shapes.card, modifier = Modifier.fillMaxWidth()) {
                         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = OniSkin.spacing.md, vertical = OniSkin.spacing.sm), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, tint = OniSkin.colors.primary)

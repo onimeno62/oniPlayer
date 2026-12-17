@@ -3,23 +3,17 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ui.theme.OniSkin
 import com.example.ui.viewmodel.MusicPlayerViewModel
 
-/** Library controls, including the single search entry point for dashboard and category results. */
+/** Library controls and metadata management. */
 @Composable
 fun LibraryMetadataSettingsScreen(
     viewModel: MusicPlayerViewModel,
@@ -28,7 +22,6 @@ fun LibraryMetadataSettingsScreen(
     val context = LocalContext.current
     val autoSearchArtistData by viewModel.autoSearchArtistData.collectAsStateWithLifecycle()
     val autoSearchWifiOnly by viewModel.autoSearchWifiOnly.collectAsStateWithLifecycle()
-    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val songs by viewModel.allSongs.collectAsStateWithLifecycle()
 
     SettingsPage(
@@ -40,33 +33,14 @@ fun LibraryMetadataSettingsScreen(
         item {
             SettingSection(
                 title = "Search your library",
-                description = "Follows your current location: the dashboard or the active library category."
+                description = "Search tracks, lyrics, audio formats, ratings, folders and metadata tags."
             ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = viewModel::updateSearchQuery,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(OniSkin.spacing.md)
-                        .testTag("library_settings_search"),
-                    placeholder = { Text("Songs, artists, albums...") },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.updateSearchQuery("") }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    shape = OniSkin.shapes.full,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = OniSkin.colors.textPrimary,
-                        unfocusedTextColor = OniSkin.colors.textPrimary,
-                        focusedBorderColor = OniSkin.colors.primary,
-                        unfocusedBorderColor = OniSkin.colors.outline,
-                        cursorColor = OniSkin.colors.primary
-                    )
+                SettingsActionRow(
+                    title = "Open Search",
+                    description = "Jump to full library search and multi-criteria filters.",
+                    icon = Icons.Default.Search,
+                    onClick = { viewModel.openSearch() },
+                    testTag = "setting_open_search"
                 )
             }
         }

@@ -83,9 +83,10 @@ private fun hostSortSongs(list: List<SongEntity>, sortBy: String, ascending: Boo
 
 private fun hostFilterSongs(list: List<SongEntity>, query: String): List<SongEntity> =
     if (query.isBlank()) list else list.filter {
-        it.title.contains(query, ignoreCase = true) ||
-            it.artist.contains(query, ignoreCase = true) ||
-            it.album.contains(query, ignoreCase = true)
+        it.displayTitle.contains(query, ignoreCase = true) ||
+            it.displayArtist.contains(query, ignoreCase = true) ||
+            it.displayAlbum.contains(query, ignoreCase = true) ||
+            it.displayGenre.contains(query, ignoreCase = true)
     }
 
 /**
@@ -116,9 +117,6 @@ fun LibraryHostScreen(
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val currentSong by viewModel.audioEngine.currentSong.collectAsStateWithLifecycle()
     val isPlaying by viewModel.audioEngine.isPlaying.collectAsStateWithLifecycle()
-    val position by viewModel.audioEngine.position.collectAsStateWithLifecycle()
-    val duration by viewModel.audioEngine.duration.collectAsStateWithLifecycle()
-    val isPreparing by viewModel.audioEngine.isPreparing.collectAsStateWithLifecycle()
     val playedPlaylist by viewModel.playedActivePlaylist.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
@@ -211,10 +209,18 @@ fun LibraryHostScreen(
     }
 
     // ---- derived data ------------------------------------------------------------------------
-    val uniqueFolders = remember(songs) { songs.groupBy { File(it.filePath).parentFile?.name ?: "Internal" } }
-    val uniqueAlbums = remember(songs) { songs.groupBy { it.album.ifEmpty { "Unknown Album" } } }
-    val uniqueArtists = remember(songs) { songs.groupBy { it.artist.ifEmpty { "Unknown Artist" } } }
-    val uniqueGenres = remember(songs) { songs.groupBy { it.genre.ifEmpty { "General" } } }
+    val uniqueFolders = remember(songs) {
+        songs.groupBy { song ->
+            try {
+                File(song.filePath).parentFile?.absolutePath ?: "Internal"
+            } catch (_: Exception) {
+                "Internal"
+            }
+        }
+    }
+    val uniqueAlbums = remember(songs) { songs.groupBy { it.displayAlbum.ifBlank { "Unknown Album" } } }
+    val uniqueArtists = remember(songs) { songs.groupBy { it.displayArtist.ifBlank { "Unknown Artist" } } }
+    val uniqueGenres = remember(songs) { songs.groupBy { it.displayGenre.ifBlank { "General" } } }
     val mostPlayedSongs = remember(songs) { songs.filter { it.playCount > 0 }.sortedByDescending { it.playCount } }
     val recentlyAddedSongs = remember(songs) { songs.sortedByDescending { it.dateAdded } }
     val lastPlayedSong = remember(songs) { songs.filter { it.lastPlayedTimestamp > 0 }.maxByOrNull { it.lastPlayedTimestamp } }
@@ -338,7 +344,6 @@ fun LibraryHostScreen(
             }
         }
 
-        val beatEnergy by viewModel.audioEngine.beatEnergy.collectAsStateWithLifecycle()
         val nowPlayingEffect by viewModel.nowPlayingEffect.collectAsStateWithLifecycle()
 
         LibraryDashboardScreen(
@@ -364,7 +369,7 @@ fun LibraryHostScreen(
             isScanning = isScanning,
             showOptionsMenu = { showOptionsMenu = true },
             onRescan = triggerScanWithPermission,
-            onOpenSearch = { viewModel.selectTab(2) },
+            onOpenSearch = { viewModel.openSearch() },
             onSelectCategory = { viewModel.setActiveCategoryIndex(it) },
             onPlaySong = { song, list -> viewModel.playSong(song, list) },
             onShowTrackMenu = { songForMenu = it },
@@ -377,11 +382,11 @@ fun LibraryHostScreen(
                 Toast.makeText(context, "Added to queue", Toast.LENGTH_SHORT).show()
             },
             onToggleFavorite = { song -> viewModel.toggleFavorite(song.id) },
-            position = position,
-            duration = duration,
-            isPreparing = isPreparing,
-            beatEnergy = beatEnergy,
             nowPlayingEffect = nowPlayingEffect,
+            positionFlow = viewModel.audioEngine.position,
+            durationFlow = viewModel.audioEngine.duration,
+            isPreparingFlow = viewModel.audioEngine.isPreparing,
+            beatEnergyFlow = viewModel.audioEngine.beatEnergy,
             onTogglePlayPause = { viewModel.togglePlayPause() },
             onReplay = {
                 viewModel.seekTo(0L)
@@ -404,6 +409,8 @@ fun LibraryHostScreen(
         val activeAlbum = if (index == CAT_ALBUMS && group != null) albumUiModels.find { it.albumKey == group } else null
         val title = when {
             group != null -> when (index) {
+                CAT_FOLDERS -> folderUiModels.find { it.folderPath == group }?.displayName
+                    ?: File(group).name.ifBlank { group }
                 CAT_ALBUMS -> albumUiModels.find { it.albumKey == group }?.title ?: group
                 CAT_ARTISTS -> artistUiModels.find { it.artistKey == group }?.name ?: group
                 else -> group
@@ -431,13 +438,20 @@ fun LibraryHostScreen(
             baseSongs.firstNotNullOfOrNull { it.albumArtUri?.takeIf { uri -> uri.isNotBlank() } }
         }
 
-        // collapse header on scroll down, expand on scroll up (works with any child scrollable)
+        // Collapse header on scroll down, expand on scroll up with hysteresis accumulator
         var scrolledDown by remember(index, group) { mutableStateOf(false) }
-        val nestedConnection = remember {
+        val nestedConnection = remember(index, group) {
             object : NestedScrollConnection {
+                private var dragAccum = 0f
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                    if (available.y < -12f) scrolledDown = true
-                    else if (available.y > 12f) scrolledDown = false
+                    dragAccum = (dragAccum + available.y).coerceIn(-64f, 64f)
+                    if (dragAccum < -36f) {
+                        scrolledDown = true
+                        dragAccum = 0f
+                    } else if (dragAccum > 36f) {
+                        scrolledDown = false
+                        dragAccum = 0f
+                    }
                     return Offset.Zero
                 }
             }
@@ -471,7 +485,8 @@ fun LibraryHostScreen(
                     },
                     playlistActions = index == CAT_PLAYLISTS && activePlaylist == null,
                     onNewPlaylist = { showNewPlaylistDialog = true },
-                    onImportPlaylist = { importPlaylistLauncher.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/octet-stream", "text/plain")) }
+                    onImportPlaylist = { importPlaylistLauncher.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/octet-stream", "text/plain")) },
+                    onOpenFullSearch = { query -> viewModel.openSearch(query = query) }
                 )
             }
 
@@ -485,9 +500,13 @@ fun LibraryHostScreen(
                         SongsListView(visibleSongs, viewModel, sortBy, isSortAscending, onMenu, songStyle)
                     } else {
                         FoldersScreen(
-                            folders = folderUiModels.filter { searchQuery.isBlank() || it.displayName.contains(searchQuery, true) },
+                            folders = folderUiModels.filter {
+                                searchQuery.isBlank() ||
+                                    it.displayName.contains(searchQuery, true) ||
+                                    it.folderPath.contains(searchQuery, true)
+                            },
                             layoutMode = categoryStyle,
-                            onFolderClick = { viewModel.setSelectedGroup(it.displayName) },
+                            onFolderClick = { viewModel.setSelectedGroup(it.folderPath) },
                             gridIndex = viewModel.groupedGridIndex,
                             gridOffset = viewModel.groupedGridOffset,
                             onGridScroll = { i, o -> viewModel.groupedGridIndex = i; viewModel.groupedGridOffset = o },
@@ -512,7 +531,11 @@ fun LibraryHostScreen(
                         }
                     } else {
                         AlbumsScreen(
-                            albums = albumUiModels.filter { searchQuery.isBlank() || it.title.contains(searchQuery, true) },
+                            albums = albumUiModels.filter {
+                                searchQuery.isBlank() ||
+                                    it.title.contains(searchQuery, true) ||
+                                    it.artist.contains(searchQuery, true)
+                            },
                             layoutMode = categoryStyle,
                             onAlbumClick = { viewModel.setSelectedGroup(it.albumKey) },
                             gridIndex = viewModel.albumsGridIndex,
@@ -578,7 +601,10 @@ fun LibraryHostScreen(
                     )
                     CAT_SMART -> SmartPlaylistsView(songs, favorites, viewModel, activeSmartPlaylistType, { viewModel.setActiveSmartPlaylistType(it) }, onMenu)
                     CAT_BATCH -> BatchTagEditorView(songs, viewModel)
-                    CAT_ADV_SEARCH -> AdvancedSearchView(songs, viewModel, songStyle, onMenu)
+                    CAT_ADV_SEARCH -> LaunchedEffect(Unit) {
+                        viewModel.openSearch(expandFilters = true)
+                        viewModel.setActiveCategoryIndex(null)
+                    }
                 }
             }
         }

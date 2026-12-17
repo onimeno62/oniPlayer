@@ -248,11 +248,14 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
 
         val filePath = current.filePath
-        val file = File(filePath)
-        val folderName = file.parentFile?.name ?: "Internal Storage"
-        if (folderName.isNotBlank()) {
+        val folderPath = try {
+            File(filePath).parentFile?.absolutePath ?: "Internal"
+        } catch (_: Exception) {
+            "Internal"
+        }
+        if (folderPath.isNotBlank()) {
             _activeCategoryIndex.value = 1
-            _selectedGroup.value = folderName
+            _selectedGroup.value = folderPath
             return
         }
 
@@ -314,6 +317,15 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     // Search query for library
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    data class SearchLaunchRequest(
+        val query: String = "",
+        val expandFilters: Boolean = false,
+        val nonce: Long = System.nanoTime()
+    )
+
+    private val _pendingSearchLaunch = MutableStateFlow<SearchLaunchRequest?>(null)
+    val pendingSearchLaunch: StateFlow<SearchLaunchRequest?> = _pendingSearchLaunch.asStateFlow()
 
     val allSongs: StateFlow<List<SongEntity>> = repository.allSongs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -480,229 +492,50 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     init {
         scanAndLoad()
-        
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[THEME_OPTION_KEY] ?: "Dark" }
-                    .collect { savedOption ->
-                        _selectedThemeOption.value = savedOption
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading saved theme: ${e.message}")
-            }
-        }
 
         viewModelScope.launch {
             try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[ACCENT_COLOR_KEY] ?: "#3B73E3" }
-                    .collect { savedAccent ->
-                        _customAccentColor.value = savedAccent
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading saved accent color: ${e.message}")
-            }
-        }
+                getApplication<Application>().dataStore.data.collect { preferences ->
+                    _selectedThemeOption.value = preferences[THEME_OPTION_KEY] ?: "Dark"
+                    _customAccentColor.value = preferences[ACCENT_COLOR_KEY] ?: "#3B73E3"
+                    _materialYouEnabled.value = preferences[MATERIAL_YOU_KEY] ?: false
+                    _glassEffectEnabled.value = preferences[GLASS_EFFECT_KEY] ?: true
+                    _blurStrength.value = preferences[BLUR_STRENGTH_KEY] ?: 20f
+                    _nowPlayingEffect.value = (preferences[NOW_PLAYING_EFFECT_KEY] ?: 1).coerceIn(0, 2)
+                    _playerSeekBarStyle.value = (preferences[PLAYER_SEEKBAR_STYLE_KEY] ?: 0).coerceIn(0, 3)
+                    _playerLyricMode.value = (preferences[PLAYER_LYRIC_MODE_KEY] ?: 0).coerceIn(0, 2)
+                    _playerLyricLines.value = (preferences[PLAYER_LYRIC_LINES_KEY] ?: 2).coerceIn(1, 3)
+                    _playerAudioVisualizer.value = (preferences[PLAYER_AUDIO_VISUALIZER_KEY] ?: 0).coerceIn(0, 4)
+                    _playerBottomNav.value = preferences[PLAYER_BOTTOM_NAV_KEY] ?: false
+                    _cornerRadius.value = preferences[CORNER_RADIUS_KEY] ?: 16f
+                    _backgroundTransparency.value = preferences[BACKGROUND_TRANSPARENCY_KEY] ?: 50f
+                    _reduceMotionEnabled.value = preferences[REDUCE_MOTION_KEY] ?: false
+                    _autoSearchArtistData.value = preferences[AUTO_SEARCH_ARTIST_DATA_KEY] ?: true
+                    _autoSearchWifiOnly.value = preferences[AUTO_SEARCH_WIFI_ONLY_KEY] ?: true
+                    _isAutoDownloadEnabled.value = preferences[AUTO_DOWNLOAD_LYRICS_KEY] ?: true
+                    _isAutoDownloadWifiOnly.value = preferences[AUTO_DOWNLOAD_LYRICS_WIFI_ONLY_KEY] ?: false
 
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[MATERIAL_YOU_KEY] ?: false }
-                    .collect { savedMaterialYou ->
-                        _materialYouEnabled.value = savedMaterialYou
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading material you preference: ${e.message}")
-            }
-        }
-
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[GLASS_EFFECT_KEY] ?: true }
-                    .collect { savedGlass ->
-                        _glassEffectEnabled.value = savedGlass
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading glass effect preference: ${e.message}")
-            }
-        }
-
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[BLUR_STRENGTH_KEY] ?: 20f }
-                    .collect { savedBlur ->
-                        _blurStrength.value = savedBlur
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading blur strength preference: ${e.message}")
-            }
-        }
-
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[NOW_PLAYING_EFFECT_KEY] ?: 1 }
-                    .collect { savedEffect -> _nowPlayingEffect.value = savedEffect.coerceIn(0, 2) }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading now playing effect preference: ${e.message}")
-            }
-        }
-
-        viewModelScope.launch {
-            getApplication<Application>().dataStore.data.map { it[PLAYER_SEEKBAR_STYLE_KEY] ?: 0 }.collect { _playerSeekBarStyle.value = it.coerceIn(0, 3) }
-        }
-        viewModelScope.launch {
-            getApplication<Application>().dataStore.data.map { it[PLAYER_LYRIC_MODE_KEY] ?: 0 }.collect { _playerLyricMode.value = it.coerceIn(0, 2) }
-        }
-        viewModelScope.launch {
-            getApplication<Application>().dataStore.data.map { it[PLAYER_LYRIC_LINES_KEY] ?: 2 }.collect { _playerLyricLines.value = it.coerceIn(1, 3) }
-        }
-        viewModelScope.launch {
-            getApplication<Application>().dataStore.data.map { it[PLAYER_AUDIO_VISUALIZER_KEY] ?: 0 }.collect { _playerAudioVisualizer.value = it.coerceIn(0, 4) }
-        }
-        viewModelScope.launch {
-            getApplication<Application>().dataStore.data.map { it[PLAYER_BOTTOM_NAV_KEY] ?: false }.collect { _playerBottomNav.value = it }
-        }
-
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[CORNER_RADIUS_KEY] ?: 16f }
-                    .collect { savedRadius ->
-                        _cornerRadius.value = savedRadius
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading corner radius preference: ${e.message}")
-            }
-        }
-
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[BACKGROUND_TRANSPARENCY_KEY] ?: 50f }
-                    .collect { savedTransparency ->
-                        _backgroundTransparency.value = savedTransparency
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading background transparency preference: ${e.message}")
-            }
-        }
-
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[REDUCE_MOTION_KEY] ?: false }
-                    .collect { savedReduceMotion ->
-                        _reduceMotionEnabled.value = savedReduceMotion
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading reduce motion preference: ${e.message}")
-            }
-        }
-
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[AUTO_SEARCH_ARTIST_DATA_KEY] ?: true }
-                    .collect { saved ->
-                        _autoSearchArtistData.value = saved
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading auto search artist data preference: ${e.message}")
-            }
-        }
-
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[AUTO_SEARCH_WIFI_ONLY_KEY] ?: true }
-                    .collect { saved ->
-                        _autoSearchWifiOnly.value = saved
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading auto search wifi only preference: ${e.message}")
-            }
-        }
-
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[AUTO_DOWNLOAD_LYRICS_KEY] ?: true }
-                    .collect { saved ->
-                        _isAutoDownloadEnabled.value = saved
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading auto download lyrics preference: ${e.message}")
-            }
-        }
-
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[AUTO_DOWNLOAD_LYRICS_WIFI_ONLY_KEY] ?: false }
-                    .collect { saved ->
-                        _isAutoDownloadWifiOnly.value = saved
-                    }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading auto download lyrics wifi only preference: ${e.message}")
-            }
-        }
-
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[PLAYBACK_DELAY_KEY] ?: 0 }
-                    .collect { savedDelay ->
+                    val savedDelay = preferences[PLAYBACK_DELAY_KEY] ?: 0
+                    if (_nextSongDelaySeconds.value != savedDelay) {
                         _nextSongDelaySeconds.value = savedDelay
                         audioEngine.setAutoNextDelay(savedDelay)
                     }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading playback delay preference: ${e.message}")
-            }
-        }
 
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[CROSSFADE_ENABLED_KEY] ?: false }
-                    .collect { enabled ->
-                        _crossfadeEnabled.value = enabled
-                        audioEngine.setCrossfadeEnabled(enabled)
+                    val crossfade = preferences[CROSSFADE_ENABLED_KEY] ?: false
+                    if (_crossfadeEnabled.value != crossfade) {
+                        _crossfadeEnabled.value = crossfade
+                        audioEngine.setCrossfadeEnabled(crossfade)
                     }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading crossfade enabled preference: ${e.message}")
-            }
-        }
 
-        viewModelScope.launch {
-            try {
-                getApplication<Application>().dataStore.data
-                    .map { preferences -> preferences[CROSSFADE_DURATION_KEY] ?: 5 }
-                    .collect { duration ->
-                        _crossfadeDurationSeconds.value = duration
-                        audioEngine.setCrossfadeDuration(duration)
+                    val crossfadeDuration = preferences[CROSSFADE_DURATION_KEY] ?: 5
+                    if (_crossfadeDurationSeconds.value != crossfadeDuration) {
+                        _crossfadeDurationSeconds.value = crossfadeDuration
+                        audioEngine.setCrossfadeDuration(crossfadeDuration)
                     }
+                }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Error loading crossfade duration preference: ${e.message}")
+                Log.e(TAG, "Error loading preferences: ${e.message}")
             }
         }
 
@@ -737,9 +570,11 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     try {
                         val uniqueArtists = initialSongs.map { it.displayArtist.ifBlank { "Unknown Artist" } }.distinct()
                         uniqueArtists.forEach { artistName ->
+                            if (!_autoSearchArtistData.value) return@forEach
+                            if (_autoSearchWifiOnly.value && !isWifiConnected()) return@forEach
                             if (artistName != "Unknown Artist" && artistName.isNotBlank()) {
                                 val existing = repository.getArtistSummary(artistName)
-                                if (existing == null && _autoSearchArtistData.value) {
+                                if (existing == null) {
                                     kotlinx.coroutines.delay(1200)
                                     try {
                                         val summary = GeminiMusicService.fetchArtistSummaryFromAudioDB(artistName)
@@ -784,6 +619,15 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun updateSearchQuery(query: String) {
         _searchQuery.value = query
+    }
+
+    fun openSearch(query: String = "", expandFilters: Boolean = false) {
+        _pendingSearchLaunch.value = SearchLaunchRequest(query = query, expandFilters = expandFilters)
+        _currentTab.value = 2
+    }
+
+    fun consumeSearchLaunch() {
+        _pendingSearchLaunch.value = null
     }
 
     fun setTheme(theme: OniTheme) {
@@ -994,6 +838,19 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             }
 
             ensureLyricsFor(updated)
+        }
+    }
+
+    fun playSongAtPosition(song: SongEntity, playlist: List<SongEntity>, positionMs: Long) {
+        playSong(song, playlist)
+        if (positionMs > 0L) {
+            viewModelScope.launch {
+                kotlinx.coroutines.withTimeoutOrNull(2500L) {
+                    audioEngine.currentSong.first { it?.id == song.id }
+                }
+                kotlinx.coroutines.delay(120L)
+                audioEngine.seekTo(positionMs)
+            }
         }
     }
 

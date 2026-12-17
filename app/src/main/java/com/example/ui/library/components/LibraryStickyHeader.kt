@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsSuggest
@@ -22,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -35,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.OniSkin
 
 /**
@@ -70,9 +73,16 @@ fun LibraryStickyHeader(
     onArtworkAction: (() -> Unit)? = null,
     playlistActions: Boolean = false,
     onNewPlaylist: (() -> Unit)? = null,
-    onImportPlaylist: (() -> Unit)? = null
+    onImportPlaylist: (() -> Unit)? = null,
+    onOpenFullSearch: ((String) -> Unit)? = null
 ) {
-    val height by animateDpAsState(if (collapsed) 160.dp else 244.dp, label = "headerHeight")
+    val reduceMotion = LocalReduceMotion.current
+    val targetHeight = if (collapsed) 160.dp else 244.dp
+    val height by if (reduceMotion) {
+        remember(targetHeight) { mutableStateOf(targetHeight) }
+    } else {
+        animateDpAsState(targetHeight, label = "headerHeight")
+    }
     var searchOpen by rememberSaveable { mutableStateOf(searchQuery.isNotBlank()) }
     val onDark = Color.White
 
@@ -80,13 +90,18 @@ fun LibraryStickyHeader(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
+            .clipToBounds()
     ) {
-        // Background: same cover art + gradient treatment as before, now edge to edge
+        // Fixed 244.dp height backdrop avoids re-blurring on every frame during collapse animations.
         if (artworkUri != null) {
             AsyncImage(
                 model = artworkUri,
                 contentDescription = null,
-                modifier = Modifier.fillMaxSize().blur(24.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .requiredHeight(244.dp)
+                    .align(Alignment.TopCenter)
+                    .blur(24.dp),
                 contentScale = ContentScale.Crop,
                 alpha = 0.42f
             )
@@ -209,6 +224,14 @@ fun LibraryStickyHeader(
                         onQueryChange = onSearchQueryChange,
                         modifier = Modifier.weight(1f)
                     )
+                    if (onOpenFullSearch != null) {
+                        HeaderIconButton(Icons.Default.ManageSearch, "Open full search", {
+                            val current = searchQuery
+                            searchOpen = false
+                            onSearchQueryChange("")
+                            onOpenFullSearch(current)
+                        })
+                    }
                     HeaderIconButton(Icons.Default.Close, "Close search", {
                         searchOpen = false
                         onSearchQueryChange("")

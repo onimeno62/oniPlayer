@@ -328,7 +328,7 @@ fun InteractionSettingsScreen(
                 SettingsChoiceRow(
                     title = "Start screen",
                     description = "The tab shown when you open the app.",
-                    options = listOf("Library", "Player", "Equalizer"),
+                    options = listOf("Library", "Player", "Search"),
                     selectedIndex = settings.startTab,
                     onSelect = { PlayerSettingsStore.update(context, PlayerSettingsStore.START_TAB, it) },
                     testTag = "setting_start_tab"

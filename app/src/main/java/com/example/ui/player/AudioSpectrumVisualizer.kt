@@ -1,14 +1,16 @@
 package com.example.ui.player
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.media.audiofx.Visualizer
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
@@ -16,7 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.ui.theme.OniSkin
 import kotlin.math.PI
 import kotlin.math.cos
@@ -43,20 +47,30 @@ fun AudioSpectrumVisualizer(
     isPlaying: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val levels = remember { mutableStateOf(FloatArray(BAND_COUNT)) }
     val history = remember { mutableStateListOf<FloatArray>() }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
-    DisposableEffect(mode, audioSessionId, isPlaying) {
+    DisposableEffect(mode, audioSessionId, isPlaying, context) {
+        val hasRecordAudioPermission = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+
         if (mode == AudioVisualizerMode.OFF ||
             audioSessionId <= 0 ||
-            !isPlaying
+            !isPlaying ||
+            !hasRecordAudioPermission
         ) {
             levels.value = FloatArray(BAND_COUNT)
             history.clear()
             onDispose { }
         } else {
+            var active = true
+            var lastSpectrogramAtMs = 0L
             var visualizer: Visualizer? = null
+            var cachedBandBins: BandBinMap? = null
             val fftListener = object : Visualizer.OnDataCaptureListener {
                 override fun onWaveFormDataCapture(
                     visualizer: Visualizer?,
@@ -69,10 +83,21 @@ fun AudioSpectrumVisualizer(
                     fft: ByteArray,
                     samplingRate: Int
                 ) {
-                    val bands = extractBands(fft, samplingRate)
+                    if (!active) return
+                    val binMap = cachedBandBins?.takeIf {
+                        it.fftSize == fft.size && it.sampleRateMilliHz == samplingRate
+                    } ?: buildBandBinMap(fft.size, samplingRate).also { cachedBandBins = it }
+                    val bands = extractBands(fft, binMap)
+                    val now = SystemClock.elapsedRealtime()
+                    val appendSpectrogram = mode == AudioVisualizerMode.SPECTROGRAM &&
+                        (now - lastSpectrogramAtMs) >= 40L
+                    if (appendSpectrogram) {
+                        lastSpectrogramAtMs = now
+                    }
                     mainHandler.post {
+                        if (!active) return@post
                         levels.value = bands
-                        if (mode == AudioVisualizerMode.SPECTROGRAM) {
+                        if (appendSpectrogram) {
                             history.add(bands)
                             while (history.size > HISTORY_ROWS) history.removeAt(0)
                         }
@@ -102,6 +127,7 @@ fun AudioSpectrumVisualizer(
             }
 
             onDispose {
+                active = false
                 runCatching {
                     visualizer?.setDataCaptureListener(null, 0, false, false)
                     visualizer?.enabled = false
@@ -132,21 +158,46 @@ fun AudioSpectrumVisualizer(
     }
 }
 
-private fun extractBands(fft: ByteArray, sampleRateMilliHz: Int): FloatArray {
-    val result = FloatArray(BAND_COUNT)
+private class BandBinMap(
+    val fftSize: Int,
+    val sampleRateMilliHz: Int,
+    val firstBins: IntArray,
+    val lastBins: IntArray
+)
+
+private fun buildBandBinMap(fftSize: Int, sampleRateMilliHz: Int): BandBinMap {
+    val firstBins = IntArray(BAND_COUNT)
+    val lastBins = IntArray(BAND_COUNT)
+    val binCount = (fftSize / 2).coerceAtLeast(2)
     val sampleRateHz = (sampleRateMilliHz / 1000f).coerceAtLeast(1f)
-    val binCount = fft.size / 2
-    val nyquist = sampleRateHz / 2f
+    val nyquist = (sampleRateHz / 2f).coerceAtLeast(60f)
     val minFrequency = 40f
-    val maxFrequency = minOf(16_000f, nyquist)
+    val maxFrequency = minOf(16_000f, nyquist).coerceAtLeast(minFrequency + 1f)
+    val freqRatio = (maxFrequency / minFrequency).toDouble()
 
     for (band in 0 until BAND_COUNT) {
-        val t0 = band.toFloat() / BAND_COUNT
-        val t1 = (band + 1).toFloat() / BAND_COUNT
-        val low = minFrequency * Math.pow((maxFrequency / minFrequency).toDouble(), t0.toDouble()).toFloat()
-        val high = minFrequency * Math.pow((maxFrequency / minFrequency).toDouble(), t1.toDouble()).toFloat()
+        val t0 = band.toDouble() / BAND_COUNT
+        val t1 = (band + 1).toDouble() / BAND_COUNT
+        val low = (minFrequency * Math.pow(freqRatio, t0)).toFloat()
+        val high = (minFrequency * Math.pow(freqRatio, t1)).toFloat()
         val firstBin = ((low / nyquist) * (binCount - 1)).toInt().coerceIn(1, binCount - 1)
         val lastBin = ((high / nyquist) * (binCount - 1)).toInt().coerceIn(firstBin, binCount - 1)
+        firstBins[band] = firstBin
+        lastBins[band] = lastBin
+    }
+    return BandBinMap(fftSize, sampleRateMilliHz, firstBins, lastBins)
+}
+
+private val LOG_8 = ln(8f)
+
+private fun extractBands(fft: ByteArray, binMap: BandBinMap): FloatArray {
+    val result = FloatArray(BAND_COUNT)
+    val firstBins = binMap.firstBins
+    val lastBins = binMap.lastBins
+
+    for (band in 0 until BAND_COUNT) {
+        val firstBin = firstBins[band]
+        val lastBin = lastBins[band]
 
         var sum = 0f
         var count = 0
@@ -159,7 +210,7 @@ private fun extractBands(fft: ByteArray, sampleRateMilliHz: Int): FloatArray {
             count++
         }
         val magnitude = if (count > 0) sum / count else 0f
-        result[band] = ((ln(1f + magnitude * 7f) / ln(8f)) * 1.35f).coerceIn(0f, 1f)
+        result[band] = ((ln(1f + magnitude * 7f) / LOG_8) * 1.35f).coerceIn(0f, 1f)
     }
     return result
 }

@@ -32,22 +32,40 @@ class MusicPlaybackService : MediaSessionService() {
         // The manager deduplicates structural changes and throttles progress/lyrics updates,
         // so this observer stays responsive without causing high-frequency AppWidget renders.
         widgetUpdateScope.launch {
+            var lastFingerprint: String? = null
             while (isActive) {
-                playbackController?.let { controller ->
+                val controller = playbackController
+                var isPlayingNow = false
+                if (controller != null) {
                     val player = controller.player
                     val current = controller.state.value
+                    isPlayingNow = player.isPlaying
+                    val position = player.currentPosition.coerceAtLeast(0L)
                     val duration = player.duration
                         .takeIf { it != C.TIME_UNSET && it >= 0L }
                         ?: current.durationMs
-                    val snapshot = current.copy(
-                        isPlaying = player.isPlaying,
-                        positionMs = player.currentPosition.coerceAtLeast(0L),
-                        durationMs = duration,
-                        bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L)
-                    )
-                    WidgetUpdateManager.onPlaybackStateChanged(this@MusicPlaybackService, snapshot)
+                    val fingerprint = buildString {
+                        append(current.currentSong?.id)
+                        append('|').append(isPlayingNow)
+                        append('|').append(position)
+                        append('|').append(duration)
+                        append('|').append(current.shuffleEnabled)
+                        append('|').append(current.repeatMode.ordinal)
+                        append('|').append(current.queue.size)
+                        append('|').append(current.isPreparing)
+                    }
+                    if (isPlayingNow || fingerprint != lastFingerprint) {
+                        lastFingerprint = fingerprint
+                        val snapshot = current.copy(
+                            isPlaying = isPlayingNow,
+                            positionMs = position,
+                            durationMs = duration,
+                            bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L)
+                        )
+                        WidgetUpdateManager.onPlaybackStateChanged(this@MusicPlaybackService, snapshot)
+                    }
                 }
-                delay(250L)
+                delay(if (isPlayingNow) 250L else 500L)
             }
         }
     }

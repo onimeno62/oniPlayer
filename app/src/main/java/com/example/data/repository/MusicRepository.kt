@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -26,6 +28,7 @@ class MusicRepository(
     private val songDao: SongDao
 ) {
     private val TAG = "MusicRepository"
+    private val scanMutex = Mutex()
 
     // Paths of files that a rename operation couldn't delete (usually a scoped-storage
     // permission problem). Every scan filters these out so a leftover physical duplicate
@@ -63,132 +66,145 @@ class MusicRepository(
      * If empty, inserts beautiful streaming preview tracks so the app is immediately usable.
      */
     suspend fun scanAndSyncMusic(): Unit = withContext(Dispatchers.IO) {
-        try {
-            val localSongs = mutableListOf<SongEntity>()
-            val contentResolver: ContentResolver = context.contentResolver
-            val uri: Uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-            val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
-            val projection = arrayOf(
-                MediaStore.Audio.Media._ID,
-                MediaStore.Audio.Media.TITLE,
-                MediaStore.Audio.Media.ARTIST,
-                MediaStore.Audio.Media.ALBUM,
-                MediaStore.Audio.Media.DURATION,
-                MediaStore.Audio.Media.DATA
-            )
+        scanMutex.withLock {
+            try {
+                val localSongs = mutableListOf<SongEntity>()
+                val contentResolver: ContentResolver = context.contentResolver
+                val uri: Uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+                val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+                val projection = arrayOf(
+                    MediaStore.Audio.Media._ID,
+                    MediaStore.Audio.Media.TITLE,
+                    MediaStore.Audio.Media.ARTIST,
+                    MediaStore.Audio.Media.ALBUM,
+                    MediaStore.Audio.Media.DURATION,
+                    MediaStore.Audio.Media.DATA
+                )
 
-            // Pull existing Room rows up-front so we know which songs already have their
-            // extended tags backfilled, and can skip re-reading the file for those on repeat scans.
-            val existingSongsList = songDao.getAllSongs().first()
-            val existingSongsMap = existingSongsList.associateBy { it.id }
-            val existingSongsByPath = existingSongsList.associateBy { it.filePath }
+                // Pull existing Room rows up-front so we know which songs already have their
+                // extended tags backfilled, and can skip re-reading the file for those on repeat scans.
+                val existingSongsList = songDao.getAllSongs().first()
+                val existingSongsMap = existingSongsList.associateBy { it.id }
+                val existingSongsByPath = existingSongsList.associateBy { it.filePath }
 
-            val cursor: Cursor? = contentResolver.query(uri, projection, selection, null, null)
-            if (cursor != null) {
-                while (cursor.moveToNext()) {
-                    val id = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
-                    val title = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE))
-                    val artist = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST))
-                    val album = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM))
-                    val duration = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION))
-                    val filePath = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA))
+                contentResolver.query(uri, projection, selection, null, null)?.use { cursor ->
+                    val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
+                    val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                    val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                    val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                    val durationCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                    val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
 
-                    // Known leftover from a rename that couldn't fully clean up its old file yet.
-                    // Try an opportunistic delete; either way, never let it re-enter the library.
-                    if (filePath != null && pendingCleanupPaths.contains(filePath)) {
-                        val leftoverFile = java.io.File(filePath)
-                        if (!leftoverFile.exists() || leftoverFile.delete()) {
-                            clearPendingCleanup(filePath)
+                    while (cursor.moveToNext()) {
+                        val id = if (idCol >= 0 && !cursor.isNull(idCol)) cursor.getString(idCol) else null
+                        if (id.isNullOrBlank()) continue
+                        val filePath = if (dataCol >= 0 && !cursor.isNull(dataCol)) cursor.getString(dataCol) else null
+                        if (filePath.isNullOrBlank()) continue
+
+                        val rawTitle = if (titleCol >= 0 && !cursor.isNull(titleCol)) cursor.getString(titleCol) else null
+                        val title = rawTitle?.takeIf { it.isNotBlank() } ?: File(filePath).nameWithoutExtension.ifBlank { "Unknown Title" }
+                        val rawArtist = if (artistCol >= 0 && !cursor.isNull(artistCol)) cursor.getString(artistCol) else null
+                        val artist = if (rawArtist.isNullOrBlank() || rawArtist == "<unknown>") "Unknown Artist" else rawArtist
+                        val rawAlbum = if (albumCol >= 0 && !cursor.isNull(albumCol)) cursor.getString(albumCol) else null
+                        val album = if (rawAlbum.isNullOrBlank() || rawAlbum == "<unknown>") "Unknown Album" else rawAlbum
+                        val duration = if (durationCol >= 0 && !cursor.isNull(durationCol)) cursor.getLong(durationCol).coerceAtLeast(0L) else 0L
+
+                        // Known leftover from a rename that couldn't fully clean up its old file yet.
+                        // Try an opportunistic delete; either way, never let it re-enter the library.
+                        if (pendingCleanupPaths.contains(filePath)) {
+                            val leftoverFile = java.io.File(filePath)
+                            if (!leftoverFile.exists() || leftoverFile.delete()) {
+                                clearPendingCleanup(filePath)
+                            }
+                            Log.d(TAG, "Skipping known pending-cleanup duplicate: $filePath")
+                            continue
                         }
-                        Log.d(TAG, "Skipping known pending-cleanup duplicate: $filePath")
-                        continue
-                    }
 
-                    // Verify if the physical file exists on disk and is non-empty to prevent duplicates or ghost records
-                    if (filePath != null && filePath.isNotEmpty()) {
+                        // Verify if the physical file exists on disk and is non-empty to prevent duplicates or ghost records
                         val physicalFile = java.io.File(filePath)
                         if (!physicalFile.exists() || physicalFile.length() == 0L) {
                             Log.d(TAG, "Skipping out-of-sync MediaStore entry as physical file does not exist or is empty: $filePath")
                             try {
-                                val songUri = android.content.ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toLong())
-                                contentResolver.delete(songUri, null, null)
+                                id.toLongOrNull()?.let { numericId ->
+                                    val songUri = android.content.ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, numericId)
+                                    contentResolver.delete(songUri, null, null)
+                                }
                             } catch (e: Exception) {
                                 Log.e(TAG, "Failed to delete stale MediaStore entry: ${e.message}")
                             }
                             continue
                         }
-                    }
 
-                    // Construct default album art Uri
-                    val artworkUri = Uri.parse("content://media/external/audio/media/$id/albumart").toString()
+                        // Construct default album art Uri
+                        val artworkUri = Uri.parse("content://media/external/audio/media/$id/albumart").toString()
 
-                    // Extended tags (genre, album artist, composer, disc/track number, year, comment)
-                    // aren't in the MediaStore projection above, so read them from the file directly.
-                    // Skip the read if this song was already backfilled in a previous scan, so repeat
-                    // scans of a large library stay fast.
-                    val existingForMeta = existingSongsMap[id] ?: existingSongsByPath[filePath]
-                    val alreadyBackfilled = existingForMeta != null && (
-                        existingForMeta.genre != "Local Audio" ||
-                        existingForMeta.albumArtist.isNotEmpty() ||
-                        existingForMeta.composer.isNotEmpty() ||
-                        existingForMeta.disc.isNotEmpty() ||
-                        existingForMeta.track.isNotEmpty() ||
-                        existingForMeta.year.isNotEmpty() ||
-                        existingForMeta.comment.isNotEmpty()
-                    )
-
-                    var extGenre = "Local Audio"
-                    var extAlbumArtist = ""
-                    var extComposer = ""
-                    var extDisc = ""
-                    var extTrack = ""
-                    var extYear = ""
-                    var extComment = ""
-
-                    if (alreadyBackfilled && existingForMeta != null) {
-                        extGenre = existingForMeta.genre
-                        extAlbumArtist = existingForMeta.albumArtist
-                        extComposer = existingForMeta.composer
-                        extDisc = existingForMeta.disc
-                        extTrack = existingForMeta.track
-                        extYear = existingForMeta.year
-                        extComment = existingForMeta.comment
-                    } else if (filePath != null && !filePath.startsWith("http://", ignoreCase = true) && !filePath.startsWith("https://", ignoreCase = true)) {
-                        try {
-                            val fileMeta = com.example.data.api.GeminiMusicService.readActualFileMetadata(filePath)
-                            extGenre = fileMeta.genre?.takeIf { it.isNotBlank() } ?: "Unknown Genre"
-                            extAlbumArtist = fileMeta.albumArtist ?: ""
-                            extComposer = fileMeta.composer ?: ""
-                            extDisc = fileMeta.disc ?: ""
-                            extTrack = fileMeta.track ?: ""
-                            extYear = fileMeta.year ?: ""
-                            extComment = fileMeta.comment ?: ""
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Failed to read extended tags for $filePath: ${e.message}")
-                        }
-                    }
-
-                    localSongs.add(
-                        SongEntity(
-                            id = id,
-                            title = title,
-                            artist = if (artist == "<unknown>") "Unknown Artist" else artist,
-                            album = if (album == "<unknown>") "Unknown Album" else album,
-                            genre = extGenre,
-                            albumArtist = extAlbumArtist,
-                            composer = extComposer,
-                            disc = extDisc,
-                            track = extTrack,
-                            year = extYear,
-                            comment = extComment,
-                            duration = duration,
-                            filePath = filePath,
-                            albumArtUri = artworkUri
+                        // Extended tags (genre, album artist, composer, disc/track number, year, comment)
+                        // aren't in the MediaStore projection above, so read them from the file directly.
+                        // Skip the read if this song was already backfilled in a previous scan, so repeat
+                        // scans of a large library stay fast.
+                        val existingForMeta = existingSongsMap[id] ?: existingSongsByPath[filePath]
+                        val alreadyBackfilled = existingForMeta != null && (
+                            existingForMeta.genre != "Local Audio" ||
+                            existingForMeta.albumArtist.isNotEmpty() ||
+                            existingForMeta.composer.isNotEmpty() ||
+                            existingForMeta.disc.isNotEmpty() ||
+                            existingForMeta.track.isNotEmpty() ||
+                            existingForMeta.year.isNotEmpty() ||
+                            existingForMeta.comment.isNotEmpty()
                         )
-                    )
+
+                        var extGenre = "Local Audio"
+                        var extAlbumArtist = ""
+                        var extComposer = ""
+                        var extDisc = ""
+                        var extTrack = ""
+                        var extYear = ""
+                        var extComment = ""
+
+                        if (alreadyBackfilled) {
+                            val meta = checkNotNull(existingForMeta)
+                            extGenre = meta.genre
+                            extAlbumArtist = meta.albumArtist
+                            extComposer = meta.composer
+                            extDisc = meta.disc
+                            extTrack = meta.track
+                            extYear = meta.year
+                            extComment = meta.comment
+                        } else if (!filePath.startsWith("http://", ignoreCase = true) && !filePath.startsWith("https://", ignoreCase = true)) {
+                            try {
+                                val fileMeta = com.example.data.api.GeminiMusicService.readActualFileMetadata(filePath)
+                                extGenre = fileMeta.genre?.takeIf { it.isNotBlank() } ?: "Unknown Genre"
+                                extAlbumArtist = fileMeta.albumArtist ?: ""
+                                extComposer = fileMeta.composer ?: ""
+                                extDisc = fileMeta.disc ?: ""
+                                extTrack = fileMeta.track ?: ""
+                                extYear = fileMeta.year ?: ""
+                                extComment = fileMeta.comment ?: ""
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Failed to read extended tags for $filePath: ${e.message}")
+                            }
+                        }
+
+                        localSongs.add(
+                            SongEntity(
+                                id = id,
+                                title = title,
+                                artist = artist,
+                                album = album,
+                                genre = extGenre,
+                                albumArtist = extAlbumArtist,
+                                composer = extComposer,
+                                disc = extDisc,
+                                track = extTrack,
+                                year = extYear,
+                                comment = extComment,
+                                duration = duration,
+                                filePath = filePath,
+                                albumArtUri = artworkUri
+                            )
+                        )
+                    }
                 }
-                cursor.close()
-            }
 
             // If local storage is empty (very common in emulator/container), pre-populate with premium online preview tracks
             if (localSongs.isEmpty()) {
@@ -285,8 +301,9 @@ class MusicRepository(
             // Seed default equalizer presets if not exists
             seedDefaultPresets()
 
-        } catch (e: Exception) {
-            Log.e(TAG, "Error scanning or syncing music: ${e.message}", e)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error scanning or syncing music: ${e.message}", e)
+            }
         }
     }
 
