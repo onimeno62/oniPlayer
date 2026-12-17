@@ -28,7 +28,6 @@ fun AlbumCard(
 ) {
     OniSurface(
         modifier = modifier
-            .width(160.dp)
             .defaultMinSize(minHeight = 48.dp)
             .semantics(mergeDescendants = true) {
                 role = Role.Button

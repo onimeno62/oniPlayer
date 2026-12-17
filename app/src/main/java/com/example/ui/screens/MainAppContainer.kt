@@ -33,10 +33,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.preferences.LibraryPreferencesStore
 import com.example.ui.components.navigation.OniFloatingNavigation
 import com.example.ui.components.navigation.OniNavigationDestination
+import com.example.ui.components.navigation.OniNavigationRail
 import com.example.ui.components.surface.OniSurfaceVariant
 import com.example.ui.onboarding.OnboardingScreen
+import com.example.ui.theme.LocalOniWindowInfo
 import com.example.ui.theme.OniPlayerTheme
 import com.example.ui.theme.OniSkin
+import com.example.ui.theme.rememberOniWindowInfo
 import com.example.ui.viewmodel.MusicPlayerViewModel
 
 @Composable
@@ -113,89 +116,172 @@ fun MainAppContainer(viewModel: MusicPlayerViewModel) {
     ) {
         val motion = OniSkin.motion
 
-        if (onboardingDone == false) {
-            OnboardingScreen(
-                onScanLibrary = startScanFromOnboarding,
-                onSkip = { LibraryPreferencesStore.setOnboardingDone(context) },
-                isScanning = isScanning,
-                reduceMotion = reduceMotion
-            )
-            return@OniPlayerTheme
-        }
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val windowInfo = rememberOniWindowInfo(maxWidth, maxHeight)
 
-        Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing.only(
-                WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-            ),
-            bottomBar = {
-                Column(
-                    modifier = Modifier
-                        .background(if (currentTab == 1) Color.Black else OniSkin.colors.background)
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(
-                                WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+            CompositionLocalProvider(LocalOniWindowInfo provides windowInfo) {
+                if (onboardingDone == false) {
+                    OnboardingScreen(
+                        onScanLibrary = startScanFromOnboarding,
+                        onSkip = { LibraryPreferencesStore.setOnboardingDone(context) },
+                        isScanning = isScanning,
+                        reduceMotion = reduceMotion
+                    )
+                    return@CompositionLocalProvider
+                }
+
+                val activeBgColor = if (currentTab == 1 && currentSong != null) Color.Black else OniSkin.colors.background
+                val onSelectDestination: (Int) -> Unit = { destination ->
+                    if (destination == 0) viewModel.goToLibraryDashboard()
+                    else viewModel.selectTab(destination)
+                }
+
+                if (windowInfo.useNavigationRail) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(activeBgColor)
+                    ) {
+                        OniNavigationRail(
+                            destinations = destinations,
+                            selectedId = currentTab,
+                            onDestinationSelected = onSelectDestination,
+                            surfaceVariant = OniSurfaceVariant.Soft,
+                            shape = OniSkin.navigation.shape,
+                            containerColor = OniSkin.surfaces.soft.containerColor,
+                            modifier = Modifier.windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)
                             )
                         )
-                ) {
-                    // The Player keeps the same primary app navigation as every other
-                    // top-level screen. Only the contextual mini-player is suppressed
-                    // while Player is active.
-                    AnimatedVisibility(
-                        visible = showMiniPlayer,
-                        enter = if (reduceMotion) EnterTransition.None else expandVertically() + fadeIn(),
-                        exit = if (reduceMotion) ExitTransition.None else shrinkVertically() + fadeOut()
-                    ) {
-                        MiniPlayerBar(
+
+                        Scaffold(
+                            contentWindowInsets = if (currentTab == 1 && currentSong != null) {
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Bottom)
+                            } else {
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom)
+                            },
+                            bottomBar = {
+                                AnimatedVisibility(
+                                    visible = showMiniPlayer,
+                                    enter = if (reduceMotion) EnterTransition.None else expandVertically() + fadeIn(),
+                                    exit = if (reduceMotion) ExitTransition.None else shrinkVertically() + fadeOut()
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .windowInsetsPadding(
+                                                WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End)
+                                            )
+                                    ) {
+                                        MiniPlayerBar(
+                                            viewModel = viewModel,
+                                            surfaceVariant = if (glassEffectEnabled) OniSurfaceVariant.Frosted else OniSurfaceVariant.Soft
+                                        )
+                                    }
+                                }
+                            },
+                            containerColor = activeBgColor,
+                            modifier = Modifier.weight(1f).fillMaxHeight()
+                        ) { innerPadding ->
+                            MainTabContent(
+                                currentTab = currentTab,
+                                viewModel = viewModel,
+                                reduceMotion = reduceMotion,
+                                onDashboardResumeVisibleChange = { dashboardResumeVisible = it },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(innerPadding)
+                                    .consumeWindowInsets(innerPadding)
+                            )
+                        }
+                    }
+                } else {
+                    Scaffold(
+                        contentWindowInsets = if (currentTab == 1 && currentSong != null) {
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                        } else {
+                            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                        },
+                        bottomBar = {
+                            Column(
+                                modifier = Modifier
+                                    .background(activeBgColor)
+                                    .windowInsetsPadding(
+                                        WindowInsets.safeDrawing.only(
+                                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                                        )
+                                    )
+                            ) {
+                                AnimatedVisibility(
+                                    visible = showMiniPlayer,
+                                    enter = if (reduceMotion) EnterTransition.None else expandVertically() + fadeIn(),
+                                    exit = if (reduceMotion) ExitTransition.None else shrinkVertically() + fadeOut()
+                                ) {
+                                    MiniPlayerBar(
+                                        viewModel = viewModel,
+                                        surfaceVariant = if (glassEffectEnabled) OniSurfaceVariant.Frosted else OniSurfaceVariant.Soft
+                                    )
+                                }
+                                OniFloatingNavigation(
+                                    destinations = destinations,
+                                    selectedId = currentTab,
+                                    onDestinationSelected = onSelectDestination,
+                                    surfaceVariant = OniSurfaceVariant.Soft,
+                                    shape = OniSkin.navigation.shape,
+                                    containerColor = OniSkin.surfaces.soft.containerColor
+                                )
+                            }
+                        },
+                        containerColor = activeBgColor,
+                        modifier = Modifier.fillMaxSize()
+                    ) { innerPadding ->
+                        MainTabContent(
+                            currentTab = currentTab,
                             viewModel = viewModel,
-                            surfaceVariant = if (glassEffectEnabled) OniSurfaceVariant.Frosted else OniSurfaceVariant.Soft
+                            reduceMotion = reduceMotion,
+                            onDashboardResumeVisibleChange = { dashboardResumeVisible = it },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                                .consumeWindowInsets(innerPadding)
                         )
                     }
-                    OniFloatingNavigation(
-                        destinations = destinations,
-                        selectedId = currentTab,
-                        onDestinationSelected = { destination ->
-                            if (destination == 0) viewModel.goToLibraryDashboard()
-                            else viewModel.selectTab(destination)
-                        },
-                        surfaceVariant = OniSurfaceVariant.Soft,
-                        shape = OniSkin.navigation.shape,
-                        containerColor = OniSkin.surfaces.soft.containerColor
-                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainTabContent(
+    currentTab: Int,
+    viewModel: MusicPlayerViewModel,
+    reduceMotion: Boolean,
+    onDashboardResumeVisibleChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val motion = OniSkin.motion
+    Box(modifier = modifier) {
+        AnimatedContent(
+            targetState = currentTab,
+            transitionSpec = {
+                if (reduceMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    fadeIn(animationSpec = tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)) togetherWith
+                        fadeOut(animationSpec = tween(motion.screenTransitionDurationMs, easing = motion.standardEasing))
                 }
             },
-            // Keep Scaffold/content and the navigation component on their existing surfaces.
-            // The bottom-bar host itself paints the area behind the navigation separately.
-            containerColor = OniSkin.colors.background,
-            modifier = Modifier.fillMaxSize()
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .consumeWindowInsets(innerPadding)
-            ) {
-                AnimatedContent(
-                    targetState = currentTab,
-                    transitionSpec = {
-                        if (reduceMotion) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            fadeIn(animationSpec = tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)) togetherWith
-                                fadeOut(animationSpec = tween(motion.screenTransitionDurationMs, easing = motion.standardEasing))
-                        }
-                    },
-                    label = "Screen transition"
-                ) { tab ->
-                    when (tab) {
-                        0 -> LibraryHostScreen(
-                            viewModel = viewModel,
-                            onDashboardResumeVisibleChange = { dashboardResumeVisible = it }
-                        )
-                        1 -> PlayerScreen(viewModel = viewModel)
-                        2 -> SearchScreen(viewModel = viewModel)
-                        3 -> SettingsScreen(viewModel = viewModel)
-                    }
-                }
+            label = "Screen transition"
+        ) { tab ->
+            when (tab) {
+                0 -> LibraryHostScreen(
+                    viewModel = viewModel,
+                    onDashboardResumeVisibleChange = onDashboardResumeVisibleChange
+                )
+                1 -> PlayerScreen(viewModel = viewModel)
+                2 -> SearchScreen(viewModel = viewModel)
+                3 -> SettingsScreen(viewModel = viewModel)
             }
         }
     }

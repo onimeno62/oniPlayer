@@ -2,10 +2,12 @@ package com.example.ui.library.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -57,13 +59,23 @@ fun computeListeningStats(songs: List<SongEntity>, now: Long = System.currentTim
 
 @Composable
 fun ListeningStatsRow(stats: ListeningStatsUi, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
-    ) {
-        StatChip(Icons.Default.Schedule, stats.totalListening, "Total listening", Modifier.weight(1f))
-        StatChip(Icons.Default.Person, stats.topArtist ?: "None yet", "Top artist", Modifier.weight(1f))
-        StatChip(Icons.Default.MusicNote, stats.tracksThisWeek.toString(), "This week", Modifier.weight(1f))
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        if (maxWidth < 310.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
+                StatChip(Icons.Default.Schedule, stats.totalListening, "Total listening", Modifier.fillMaxWidth())
+                StatChip(Icons.Default.Person, stats.topArtist ?: "None yet", "Top artist", Modifier.fillMaxWidth())
+                StatChip(Icons.Default.MusicNote, stats.tracksThisWeek.toString(), "This week", Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
+            ) {
+                StatChip(Icons.Default.Schedule, stats.totalListening, "Total listening", Modifier.weight(1f))
+                StatChip(Icons.Default.Person, stats.topArtist ?: "None yet", "Top artist", Modifier.weight(1f))
+                StatChip(Icons.Default.MusicNote, stats.tracksThisWeek.toString(), "This week", Modifier.weight(1f))
+            }
+        }
     }
 }
 
@@ -71,7 +83,7 @@ fun ListeningStatsRow(stats: ListeningStatsUi, modifier: Modifier = Modifier) {
 private fun StatChip(icon: ImageVector, value: String, label: String, modifier: Modifier = Modifier) {
     OniSurface(
         modifier = modifier
-            .height(64.dp)
+            .heightIn(min = 64.dp)
             .semantics(mergeDescendants = true) { contentDescription = "$label: $value" },
         variant = OniSurfaceVariant.Soft,
         shape = OniSkin.shapes.medium

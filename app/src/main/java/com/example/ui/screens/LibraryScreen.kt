@@ -95,7 +95,6 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
     val favorites by viewModel.favoriteSongs.collectAsStateWithLifecycle()
     val playlists by viewModel.allPlaylists.collectAsStateWithLifecycle()
     val artistSummaries by viewModel.allArtistSummaries.collectAsStateWithLifecycle()
-    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val currentSong by viewModel.audioEngine.currentSong.collectAsStateWithLifecycle()
     val isPlaying by viewModel.audioEngine.isPlaying.collectAsStateWithLifecycle()
@@ -213,135 +212,73 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
     val genreUiModels = remember(songs) { songs.toGenreUiModels() }
 
     // Sort songs inside lists dynamically
-    val sortedSongs = remember(songs, sortBy, isSortAscending, searchQuery) {
-        val filtered = if (searchQuery.isBlank()) {
-            songs
-        } else {
-            songs.filter {
-                it.displayTitle.contains(searchQuery, ignoreCase = true) ||
-                it.displayArtist.contains(searchQuery, ignoreCase = true) ||
-                it.displayAlbum.contains(searchQuery, ignoreCase = true) ||
-                it.displayGenre.contains(searchQuery, ignoreCase = true)
-            }
-        }
-
+    val sortedSongs = remember(songs, sortBy, isSortAscending) {
         val result = when (sortBy) {
-            "artist" -> filtered.sortedBy { it.customArtist ?: it.artist }
-            "duration" -> filtered.sortedBy { it.duration }
-            "play_count" -> filtered.sortedByDescending { it.playCount }
-            else -> filtered.sortedBy { it.customTitle ?: it.title }
+            "artist" -> songs.sortedBy { it.customArtist ?: it.artist }
+            "duration" -> songs.sortedBy { it.duration }
+            "play_count" -> songs.sortedByDescending { it.playCount }
+            else -> songs.sortedBy { it.customTitle ?: it.title }
         }
-
-        if (!isSortAscending && sortBy != "play_count") {
-            result.reversed()
-        } else if (isSortAscending && sortBy == "play_count") {
-            result.reversed()
-        } else {
-            result
-        }
+        if (!isSortAscending && sortBy != "play_count") result.reversed()
+        else if (isSortAscending && sortBy == "play_count") result.reversed()
+        else result
     }
 
-    // Filtered favorites based on search & sorting
-    val sortedFavorites = remember(favorites, sortBy, isSortAscending, searchQuery) {
-        val filtered = if (searchQuery.isBlank()) {
-            favorites
-        } else {
-            favorites.filter {
-                it.title.contains(searchQuery, ignoreCase = true) ||
-                it.artist.contains(searchQuery, ignoreCase = true)
-            }
-        }
-
+    val sortedFavorites = remember(favorites, sortBy, isSortAscending) {
         val result = when (sortBy) {
-            "artist" -> filtered.sortedBy { it.customArtist ?: it.artist }
-            "duration" -> filtered.sortedBy { it.duration }
-            "play_count" -> filtered.sortedByDescending { it.playCount }
-            else -> filtered.sortedBy { it.customTitle ?: it.title }
+            "artist" -> favorites.sortedBy { it.customArtist ?: it.artist }
+            "duration" -> favorites.sortedBy { it.duration }
+            "play_count" -> favorites.sortedByDescending { it.playCount }
+            else -> favorites.sortedBy { it.customTitle ?: it.title }
         }
-
-        if (!isSortAscending && sortBy != "play_count") {
-            result.reversed()
-        } else if (isSortAscending && sortBy == "play_count") {
-            result.reversed()
-        } else {
-            result
-        }
+        if (!isSortAscending && sortBy != "play_count") result.reversed()
+        else if (isSortAscending && sortBy == "play_count") result.reversed()
+        else result
     }
 
-    val sortedHighRated = remember(highRatedSongs, sortBy, isSortAscending, searchQuery) {
-        val filtered = if (searchQuery.isBlank()) {
-            highRatedSongs
-        } else {
-            highRatedSongs.filter {
-                it.title.contains(searchQuery, ignoreCase = true) ||
-                it.artist.contains(searchQuery, ignoreCase = true)
-            }
-        }
-
+    val sortedHighRated = remember(highRatedSongs, sortBy, isSortAscending) {
         val result = when (sortBy) {
-            "artist" -> filtered.sortedBy { it.customArtist ?: it.artist }
-            "duration" -> filtered.sortedBy { it.duration }
-            "play_count" -> filtered.sortedByDescending { it.playCount }
-            else -> filtered.sortedBy { it.customTitle ?: it.title }
+            "artist" -> highRatedSongs.sortedBy { it.customArtist ?: it.artist }
+            "duration" -> highRatedSongs.sortedBy { it.duration }
+            "play_count" -> highRatedSongs.sortedByDescending { it.playCount }
+            else -> highRatedSongs.sortedBy { it.customTitle ?: it.title }
         }
-
-        if (!isSortAscending && sortBy != "play_count") {
-            result.reversed()
-        } else if (isSortAscending && sortBy == "play_count") {
-            result.reversed()
-        } else {
-            result
-        }
+        if (!isSortAscending && sortBy != "play_count") result.reversed()
+        else if (isSortAscending && sortBy == "play_count") result.reversed()
+        else result
     }
 
-    val sortedNeverPlayed = remember(neverPlayedSongs, sortBy, isSortAscending, searchQuery) {
-        val filtered = if (searchQuery.isBlank()) {
-            neverPlayedSongs
-        } else {
-            neverPlayedSongs.filter {
-                it.title.contains(searchQuery, ignoreCase = true) ||
-                it.artist.contains(searchQuery, ignoreCase = true)
-            }
-        }
-
+    val sortedNeverPlayed = remember(neverPlayedSongs, sortBy, isSortAscending) {
         val result = when (sortBy) {
-            "artist" -> filtered.sortedBy { it.customArtist ?: it.artist }
-            "duration" -> filtered.sortedBy { it.duration }
-            "play_count" -> filtered.sortedByDescending { it.playCount }
-            else -> filtered.sortedBy { it.customTitle ?: it.title }
+            "artist" -> neverPlayedSongs.sortedBy { it.customArtist ?: it.artist }
+            "duration" -> neverPlayedSongs.sortedBy { it.duration }
+            "play_count" -> neverPlayedSongs.sortedByDescending { it.playCount }
+            else -> neverPlayedSongs.sortedBy { it.customTitle ?: it.title }
         }
-
-        if (!isSortAscending && sortBy != "play_count") {
-            result.reversed()
-        } else if (isSortAscending && sortBy == "play_count") {
-            result.reversed()
-        } else {
-            result
-        }
+        if (!isSortAscending && sortBy != "play_count") result.reversed()
+        else if (isSortAscending && sortBy == "play_count") result.reversed()
+        else result
     }
 
-    // Poweramp Categories Definitions (IDs 0–13)
-    val categoryList = listOf(
-        CategoryInfo(title = "All Songs", countText = "${songs.size} songs", icon = Icons.Default.MusicNote, iconBgColor = Color(0x1F9C27B0), iconColor = Color(0xFF9C27B0)),
-        CategoryInfo(title = "Folders", countText = "${uniqueFolders.size} folders", icon = Icons.Default.Folder, iconBgColor = Color(0x1F2196F3), iconColor = Color(0xFF2196F3)),
-        CategoryInfo(title = "Albums", countText = "${uniqueAlbums.size} albums", icon = Icons.Default.Album, iconBgColor = Color(0x1FE91E63), iconColor = Color(0xFFE91E63)),
-        CategoryInfo(title = "Artists", countText = "${uniqueArtists.size} artists", icon = Icons.Default.Person, iconBgColor = Color(0x1F009688), iconColor = Color(0xFF009688)),
-        CategoryInfo(title = "Genres", countText = "${uniqueGenres.size} genres", icon = Icons.Default.Category, iconBgColor = Color(0x1FFF9800), iconColor = Color(0xFFFF9800)),
-        CategoryInfo(title = "Favorites", countText = "${favorites.size} favorite songs", icon = Icons.Filled.Favorite, iconBgColor = Color(0x1FF44336), iconColor = Color(0xFFF44336)),
-        CategoryInfo(title = "Most Played", countText = "${mostPlayedSongs.size} played", icon = Icons.Default.Whatshot, iconBgColor = Color(0x1FFFC107), iconColor = Color(0xFFFFB300)),
-        CategoryInfo(title = "Recently Added", countText = "${recentlyAddedSongs.size} added", icon = Icons.Default.Schedule, iconBgColor = Color(0x1F4CAF50), iconColor = Color(0xFF4CAF50)),
-        CategoryInfo(title = "Playlists", countText = "${playlists.size} playlists", icon = Icons.AutoMirrored.Filled.QueueMusic, iconBgColor = Color(0x1F03A9F4), iconColor = Color(0xFF03A9F4)),
-        CategoryInfo(title = "Smart Playlists", countText = "4 dynamic lists", icon = Icons.Default.AutoAwesome, iconBgColor = Color(0x1F673AB7), iconColor = Color(0xFF673AB7)),
-        CategoryInfo(title = "Batch Tag Editor", countText = "Multi-edit tags", icon = Icons.Default.EditNote, iconBgColor = Color(0x1F3F51B5), iconColor = Color(0xFF3F51B5)),
-        CategoryInfo(title = "Advanced Search", countText = "Filters & fields", icon = Icons.Default.ManageSearch, iconBgColor = Color(0x1F607D8B), iconColor = Color(0xFF607D8B)),
-        CategoryInfo(title = "High Rated", countText = "${highRatedSongs.size} tracks", icon = Icons.Default.Star, iconBgColor = Color(0x1FFFC107), iconColor = Color(0xFFFFB300)),
-        CategoryInfo(title = "Never Played", countText = "${neverPlayedSongs.size} tracks", icon = Icons.Default.Explore, iconBgColor = Color(0x1F009688), iconColor = Color(0xFF009688))
+    val categoryMap = mapOf(
+        0 to CategoryInfo(title = "All Songs", countText = "${songs.size} songs", icon = Icons.Default.MusicNote, iconBgColor = Color(0x1F9C27B0), iconColor = Color(0xFF9C27B0)),
+        1 to CategoryInfo(title = "Folders", countText = "${uniqueFolders.size} folders", icon = Icons.Default.Folder, iconBgColor = Color(0x1F2196F3), iconColor = Color(0xFF2196F3)),
+        2 to CategoryInfo(title = "Albums", countText = "${uniqueAlbums.size} albums", icon = Icons.Default.Album, iconBgColor = Color(0x1FE91E63), iconColor = Color(0xFFE91E63)),
+        3 to CategoryInfo(title = "Artists", countText = "${uniqueArtists.size} artists", icon = Icons.Default.Person, iconBgColor = Color(0x1F009688), iconColor = Color(0xFF009688)),
+        4 to CategoryInfo(title = "Genres", countText = "${uniqueGenres.size} genres", icon = Icons.Default.Category, iconBgColor = Color(0x1FFF9800), iconColor = Color(0xFFFF9800)),
+        5 to CategoryInfo(title = "Favorites", countText = "${favorites.size} favorite songs", icon = Icons.Filled.Favorite, iconBgColor = Color(0x1FF44336), iconColor = Color(0xFFF44336)),
+        6 to CategoryInfo(title = "Most Played", countText = "${mostPlayedSongs.size} played", icon = Icons.Default.Whatshot, iconBgColor = Color(0x1FFFC107), iconColor = Color(0xFFFFB300)),
+        7 to CategoryInfo(title = "Recently Added", countText = "${recentlyAddedSongs.size} added", icon = Icons.Default.Schedule, iconBgColor = Color(0x1F4CAF50), iconColor = Color(0xFF4CAF50)),
+        8 to CategoryInfo(title = "Playlists", countText = "${playlists.size} playlists", icon = Icons.AutoMirrored.Filled.QueueMusic, iconBgColor = Color(0x1F03A9F4), iconColor = Color(0xFF03A9F4)),
+        9 to CategoryInfo(title = "Smart Playlists", countText = "4 dynamic lists", icon = Icons.Default.AutoAwesome, iconBgColor = Color(0x1F673AB7), iconColor = Color(0xFF673AB7)),
+        10 to CategoryInfo(title = "Batch Tag Editor", countText = "Multi-edit tags", icon = Icons.Default.EditNote, iconBgColor = Color(0x1F3F51B5), iconColor = Color(0xFF3F51B5)),
+        12 to CategoryInfo(title = "High Rated", countText = "${highRatedSongs.size} tracks", icon = Icons.Default.Star, iconBgColor = Color(0x1FFFC107), iconColor = Color(0xFFFFB300)),
+        13 to CategoryInfo(title = "Never Played", countText = "${neverPlayedSongs.size} tracks", icon = Icons.Default.Explore, iconBgColor = Color(0x1F009688), iconColor = Color(0xFF009688))
     )
 
     if (activeCategoryIndex == null) {
         LibraryDashboardScreen(
             songs = songs,
-            sortedSongs = sortedSongs,
             currentSong = currentSong,
             isPlaying = isPlaying,
             lastPlayedSong = lastPlayedSong,
@@ -358,11 +295,9 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
                 genres = uniqueGenres.size,
                 playlists = playlists.size
             ),
-            searchQuery = searchQuery,
             isScanning = isScanning,
             showOptionsMenu = { showOptionsMenu = true },
             onRescan = triggerScanWithPermission,
-            onOpenSearch = { viewModel.openSearch() },
             onSelectCategory = { viewModel.setActiveCategoryIndex(it) },
             onPlaySong = { song, songList -> viewModel.playSong(song, songList) },
             onShowTrackMenu = { songForMenu = it },
@@ -385,7 +320,7 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
                 .background(Color.Transparent)
         ) {
             val isSubHierarchical = selectedGroup != null || activePlaylist != null || activeSmartPlaylistType != null
-            val displayCategoryTitle = categoryList.getOrNull(activeCategoryIndex!!)?.title ?: "Category"
+            val displayCategoryTitle = categoryMap[activeCategoryIndex]?.title ?: "Category"
             val displaySubTitle = when {
                 selectedGroup != null -> {
                     when (activeCategoryIndex) {
@@ -462,18 +397,8 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
                     .fillMaxWidth()
                     .weight(1f)
             ) {
-                if (searchQuery.isNotBlank()) {
-                    SongsListView(
-                        songs = sortedSongs,
-                        viewModel = viewModel,
-                        sortBy = sortBy,
-                        isSortAscending = isSortAscending,
-                        onShowTrackMenu = { songForMenu = it },
-                        layoutMode = layoutMode
-                    )
-                } else {
-                    when (activeCategoryIndex) {
-                        0 -> SongsListView(sortedSongs, viewModel, sortBy, isSortAscending, { songForMenu = it }, layoutMode)
+                when (activeCategoryIndex) {
+                    0 -> SongsListView(sortedSongs, viewModel, sortBy, isSortAscending, { songForMenu = it }, layoutMode)
                         1 -> {
                             val currentGroup = selectedGroup
                             if (currentGroup != null) {
@@ -747,25 +672,13 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
                             }
                         }
                         5 -> SongsListView(sortedFavorites, viewModel, sortBy, isSortAscending, { songForMenu = it }, layoutMode)
-                        6 -> {
-                            val filtered = remember(mostPlayedSongs, searchQuery) {
-                                if (searchQuery.isBlank()) mostPlayedSongs else mostPlayedSongs.filter { it.title.contains(searchQuery, true) || it.artist.contains(searchQuery, true) }
-                            }
-                            SongsListView(filtered, viewModel, sortBy, isSortAscending, { songForMenu = it }, layoutMode)
-                        }
-                        7 -> {
-                            val filtered = remember(recentlyAddedSongs, searchQuery) {
-                                if (searchQuery.isBlank()) recentlyAddedSongs else recentlyAddedSongs.filter { it.title.contains(searchQuery, true) || it.artist.contains(searchQuery, true) }
-                            }
-                            SongsListView(filtered, viewModel, sortBy, isSortAscending, { songForMenu = it }, layoutMode)
-                        }
+                        6 -> SongsListView(mostPlayedSongs, viewModel, sortBy, isSortAscending, { songForMenu = it }, layoutMode)
+                        7 -> SongsListView(recentlyAddedSongs, viewModel, sortBy, isSortAscending, { songForMenu = it }, layoutMode)
                         8 -> PlaylistsView(songs, playlists, viewModel, activePlaylist, { viewModel.setActivePlaylist(it) }, { songForMenu = it }, layoutMode)
                         9 -> SmartPlaylistsView(songs, favorites, viewModel, activeSmartPlaylistType, { viewModel.setActiveSmartPlaylistType(it) }, { songForMenu = it })
                         10 -> BatchTagEditorView(songs, viewModel)
-                        11 -> AdvancedSearchView(songs, viewModel, layoutMode, { songForMenu = it })
                         12 -> SongsListView(sortedHighRated, viewModel, sortBy, isSortAscending, { songForMenu = it }, layoutMode)
                         13 -> SongsListView(sortedNeverPlayed, viewModel, sortBy, isSortAscending, { songForMenu = it }, layoutMode)
-                    }
                 }
             }
         }
@@ -816,7 +729,7 @@ fun CategoryCard(
         OniSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(130.dp)
+                .heightIn(min = 120.dp)
                 .defaultMinSize(minHeight = 48.dp)
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
@@ -1077,10 +990,16 @@ fun SongsListView(
                 }
             }
         }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            state = gridState,
+        Box(
             modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(minSize = 156.dp),
+            state = gridState,
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 1040.dp),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1108,11 +1027,16 @@ fun SongsListView(
                             onClick = { onShowTrackMenu(song) },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(4.dp)
-                                .background(Color.Black.copy(alpha = 0.35f), CircleShape)
-                                .size(28.dp)
+                                .size(48.dp)
                         ) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "More", tint = Color.White, modifier = Modifier.size(16.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "More", tint = Color.White, modifier = Modifier.size(16.dp))
+                            }
                         }
                         if (song.id == currentSong?.id && isPlaying) {
                             Box(
@@ -1143,6 +1067,7 @@ fun SongsListView(
                 }
             }
         }
+        }
     } else {
         val listState = rememberLazyListState(
             initialFirstVisibleItemIndex = viewModel.libraryScrollIndex,
@@ -1167,9 +1092,15 @@ fun SongsListView(
             }
         }
 
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 960.dp),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp)
         ) {
             items(songs, key = { it.id }) { song ->
@@ -1181,6 +1112,7 @@ fun SongsListView(
                     onShowMenu = { onShowTrackMenu(song) }
                 )
             }
+        }
         }
     }
 }
@@ -1259,13 +1191,19 @@ fun GroupedListView(
                 viewModel.groupedGridIndex = gridState.firstVisibleItemIndex
                 viewModel.groupedGridOffset = gridState.firstVisibleItemScrollOffset
             }
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
+            ) {
             androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
-                columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2),
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Adaptive(minSize = 156.dp),
                 state = gridState,
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 1040.dp)
             ) {
                 val groupedList = groupedData.toList()
                 items(groupedList.size, key = { index -> groupedList[index].first }) { index ->
@@ -1323,6 +1261,7 @@ fun GroupedListView(
                     }
                 }
             }
+            }
         } else {
             val listState = rememberLazyListState(
                 initialFirstVisibleItemIndex = viewModel.groupedListIndex,
@@ -1332,9 +1271,15 @@ fun GroupedListView(
                 viewModel.groupedListIndex = listState.firstVisibleItemIndex
                 viewModel.groupedListOffset = listState.firstVisibleItemScrollOffset
             }
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.TopCenter
+            ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 960.dp),
                 contentPadding = PaddingValues(bottom = 96.dp)
             ) {
                 groupedData.forEach { (name, list) ->
@@ -1382,6 +1327,7 @@ fun GroupedListView(
                         }
                     }
                 }
+            }
             }
         }
     }

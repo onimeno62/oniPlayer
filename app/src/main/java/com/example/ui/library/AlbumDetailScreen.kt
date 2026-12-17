@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,38 +56,44 @@ fun AlbumDetailScreen(
         }
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = OniSkin.spacing.screenHorizontal)
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        Spacer(modifier = Modifier.height(OniSkin.spacing.sm))
-
-        HorizontalDivider(
-            color = OniSkin.colors.outline.copy(alpha = 0.2f),
-            modifier = Modifier.padding(bottom = OniSkin.spacing.xs)
-        )
-
-        val albumListState = rememberLazyListState()
-        LaunchedEffect(currentSong) {
-            if (currentSong != null && !albumListState.isScrollInProgress) {
-                val index = sortedSongs.indexOfFirst { it.id == currentSong.id }
-                if (index >= 0) albumListState.animateScrollToItem((index - 2).coerceAtLeast(0))
-            }
-        }
-        LazyColumn(
-            state = albumListState,
-            verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xxs),
-            modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 960.dp)
+                .padding(horizontal = OniSkin.spacing.screenHorizontal)
         ) {
-            items(sortedSongs, key = { it.id }) { song ->
-                SongRow(
-                    song = song,
-                    isCurrent = song.id == currentSong?.id,
-                    isPlaying = isPlaying,
-                    onClick = { onSongClick(song) },
-                    onShowMenu = { onShowTrackMenu(song) }
-                )
+            Spacer(modifier = Modifier.height(OniSkin.spacing.sm))
+
+            HorizontalDivider(
+                color = OniSkin.colors.outline.copy(alpha = 0.2f),
+                modifier = Modifier.padding(bottom = OniSkin.spacing.xs)
+            )
+
+            val albumListState = rememberLazyListState()
+            LaunchedEffect(currentSong) {
+                if (currentSong != null && !albumListState.isScrollInProgress) {
+                    val index = sortedSongs.indexOfFirst { it.id == currentSong.id }
+                    if (index >= 0) albumListState.animateScrollToItem((index - 2).coerceAtLeast(0))
+                }
+            }
+            LazyColumn(
+                state = albumListState,
+                verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xxs),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(sortedSongs, key = { it.id }) { song ->
+                    SongRow(
+                        song = song,
+                        isCurrent = song.id == currentSong?.id,
+                        isPlaying = isPlaying,
+                        onClick = { onSongClick(song) },
+                        onShowMenu = { onShowTrackMenu(song) }
+                    )
+                }
             }
         }
     }

@@ -52,7 +52,10 @@ fun PlaylistsScreen(
     var playlistToDelete by remember { mutableStateOf<PlaylistUiModel?>(null) }
 
 
-    Box(modifier = modifier.fillMaxSize()) {
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
         if (layoutMode == "grid") {
             val gridState = rememberLazyGridState(
                 initialFirstVisibleItemIndex = gridIndex,
@@ -65,7 +68,7 @@ fun PlaylistsScreen(
             }
 
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Adaptive(minSize = 156.dp),
                 state = gridState,
                 contentPadding = PaddingValues(
                     start = OniSkin.spacing.screenHorizontal,
@@ -75,7 +78,9 @@ fun PlaylistsScreen(
                 ),
                 horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 1040.dp)
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(modifier = Modifier.fillMaxWidth()) {
@@ -129,7 +134,9 @@ fun PlaylistsScreen(
                     vertical = OniSkin.spacing.xs
                 ),
                 verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 960.dp)
             ) {
                 item(key = "playlists_hero") {
                     Column(modifier = Modifier.fillMaxWidth()) {

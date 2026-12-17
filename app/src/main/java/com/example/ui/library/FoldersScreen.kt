@@ -59,6 +59,10 @@ fun FoldersScreen(
             modifier = modifier.fillMaxSize()
         )
     } else {
+        Box(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
         if (layoutMode == "grid") {
             val gridState = rememberLazyGridState(
                 initialFirstVisibleItemIndex = gridIndex,
@@ -70,7 +74,7 @@ fun FoldersScreen(
                     .collect { (index, offset) -> onGridScroll(index, offset) }
             }
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Adaptive(minSize = 156.dp),
                 state = gridState,
                 contentPadding = PaddingValues(
                     start = OniSkin.spacing.sm,
@@ -80,8 +84,11 @@ fun FoldersScreen(
                 ),
                 horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
-                modifier = modifier.fillMaxSize()
-            ) {                items(folders, key = { it.folderPath }) { folder ->
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 1040.dp)
+            ) {
+                items(folders, key = { it.folderPath }) { folder ->
                     val songText = if (folder.songCount == 1) "1 song" else "${folder.songCount} songs"
 
                     OniSurface(
@@ -183,8 +190,11 @@ fun FoldersScreen(
                     vertical = OniSkin.spacing.sm
                 ),
                 verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
-                modifier = modifier.fillMaxSize()
-            ) {                items(folders, key = { it.folderPath }) { folder ->
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 960.dp)
+            ) {
+                items(folders, key = { it.folderPath }) { folder ->
                     val songText = if (folder.songCount == 1) "1 song" else "${folder.songCount} songs"
 
                     OniSurface(
@@ -247,6 +257,7 @@ fun FoldersScreen(
                     }
                 }
             }
+        }
         }
     }
 }

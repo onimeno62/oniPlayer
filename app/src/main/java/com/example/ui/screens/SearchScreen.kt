@@ -173,12 +173,17 @@ fun SearchScreen(viewModel: MusicPlayerViewModel) {
     val activeFilterCount = filters.activeCount()
     val matchedTrackEntities = remember(searchResults.tracks) { searchResults.tracks.map { it.song } }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .testTag("search_screen")
+            .testTag("search_screen"),
+        contentAlignment = Alignment.TopCenter
     ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 900.dp)
+                .fillMaxSize()
+        ) {
         // Search Bar + Filter + Sort Actions
         Row(
             modifier = Modifier
@@ -472,84 +477,57 @@ fun SearchScreen(viewModel: MusicPlayerViewModel) {
                     SearchSectionHeader(title = "Quick Filters")
                 }
                 item(key = "smart_filters_grid") {
-                    Column(verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
-                            SmartPresetCard(
-                                title = "Lossless Audio",
-                                subtitle = "${libraryFacets.losslessCount} tracks",
-                                icon = Icons.Default.GraphicEq,
-                                onClick = {
-                                    filters = filters.copy(qualityTier = QualityTier.LOSSLESS)
-                                    selectedScope = SearchScope.TRACKS
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("preset_lossless")
-                            )
-                            SmartPresetCard(
-                                title = "Has Lyrics",
-                                subtitle = "${libraryFacets.withLyricsCount} tracks",
-                                icon = Icons.Default.Lyrics,
-                                onClick = {
-                                    filters = filters.copy(lyricsStatus = LyricsStatus.HAS_LYRICS)
-                                    selectedScope = SearchScope.LYRICS
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("preset_lyrics")
-                            )
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val cols = when {
+                            maxWidth < 300.dp -> 1
+                            maxWidth < 600.dp -> 2
+                            else -> 3
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
-                            SmartPresetCard(
-                                title = "Top Rated",
-                                subtitle = "4+ stars",
-                                icon = Icons.Default.Star,
-                                onClick = {
-                                    filters = filters.copy(minRating = 4)
-                                    selectedScope = SearchScope.TRACKS
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("preset_top_rated")
-                            )
-                            SmartPresetCard(
-                                title = "Never Played",
-                                subtitle = "Fresh discoveries",
-                                icon = Icons.Default.NewReleases,
-                                onClick = {
-                                    filters = filters.copy(unplayedOnly = true)
-                                    selectedScope = SearchScope.TRACKS
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("preset_unplayed")
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
-                            SmartPresetCard(
-                                title = "Extended 5m+",
-                                subtitle = "Long tracks",
-                                icon = Icons.Default.Schedule,
-                                onClick = {
-                                    filters = filters.copy(durationRange = DurationRange.OVER_5M)
-                                    selectedScope = SearchScope.TRACKS
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("preset_long")
-                            )
-                            SmartPresetCard(
-                                title = "Missing Lyrics",
-                                subtitle = "Ready to fetch",
-                                icon = Icons.Default.FindInPage,
-                                onClick = {
-                                    filters = filters.copy(lyricsStatus = LyricsStatus.MISSING_LYRICS)
-                                    selectedScope = SearchScope.TRACKS
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("preset_missing_lyrics")
-                            )
+                        val presets = listOf(
+                            Triple("Lossless Audio", "${libraryFacets.losslessCount} tracks", Icons.Default.GraphicEq) to ("preset_lossless" to {
+                                filters = filters.copy(qualityTier = QualityTier.LOSSLESS)
+                                selectedScope = SearchScope.TRACKS
+                            }),
+                            Triple("Has Lyrics", "${libraryFacets.withLyricsCount} tracks", Icons.Default.Lyrics) to ("preset_lyrics" to {
+                                filters = filters.copy(lyricsStatus = LyricsStatus.HAS_LYRICS)
+                                selectedScope = SearchScope.LYRICS
+                            }),
+                            Triple("Top Rated", "4+ stars", Icons.Default.Star) to ("preset_top_rated" to {
+                                filters = filters.copy(minRating = 4)
+                                selectedScope = SearchScope.TRACKS
+                            }),
+                            Triple("Never Played", "Fresh discoveries", Icons.Default.NewReleases) to ("preset_unplayed" to {
+                                filters = filters.copy(unplayedOnly = true)
+                                selectedScope = SearchScope.TRACKS
+                            }),
+                            Triple("Extended 5m+", "Long tracks", Icons.Default.Schedule) to ("preset_long" to {
+                                filters = filters.copy(durationRange = DurationRange.OVER_5M)
+                                selectedScope = SearchScope.TRACKS
+                            }),
+                            Triple("Missing Lyrics", "Ready to fetch", Icons.Default.FindInPage) to ("preset_missing_lyrics" to {
+                                filters = filters.copy(lyricsStatus = LyricsStatus.MISSING_LYRICS)
+                                selectedScope = SearchScope.TRACKS
+                            })
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
+                            presets.chunked(cols).forEach { rowPresets ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
+                                    rowPresets.forEach { (meta, action) ->
+                                        SmartPresetCard(
+                                            title = meta.first,
+                                            subtitle = meta.second,
+                                            icon = meta.third,
+                                            onClick = action.second,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag(action.first)
+                                        )
+                                    }
+                                    repeat(cols - rowPresets.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -951,6 +929,7 @@ fun SearchScreen(viewModel: MusicPlayerViewModel) {
                     }
                 }
             }
+        }
         }
     }
 

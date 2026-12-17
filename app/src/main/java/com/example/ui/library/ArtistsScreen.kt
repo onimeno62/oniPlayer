@@ -58,6 +58,10 @@ fun ArtistsScreen(
             modifier = modifier.fillMaxSize()
         )
     } else {
+        Box(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
         if (layoutMode == "grid") {
             val gridState = rememberLazyGridState(
                 initialFirstVisibleItemIndex = gridIndex,
@@ -69,7 +73,7 @@ fun ArtistsScreen(
                     .collect { (index, offset) -> onGridScroll(index, offset) }
             }
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Adaptive(minSize = 156.dp),
                 state = gridState,
                 contentPadding = PaddingValues(
                     start = OniSkin.spacing.sm,
@@ -79,8 +83,11 @@ fun ArtistsScreen(
                 ),
                 horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
-                modifier = modifier.fillMaxSize()
-            ) {                items(artists, key = { it.artistKey }) { artist ->
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 1040.dp)
+            ) {
+                items(artists, key = { it.artistKey }) { artist ->
                     val albumText = if (artist.albumCount == 1) "1 album" else "${artist.albumCount} albums"
                     val songText = if (artist.songCount == 1) "1 song" else "${artist.songCount} songs"
 
@@ -171,8 +178,11 @@ fun ArtistsScreen(
                     vertical = OniSkin.spacing.sm
                 ),
                 verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
-                modifier = modifier.fillMaxSize()
-            ) {                items(artists, key = { it.artistKey }) { artist ->
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 960.dp)
+            ) {
+                items(artists, key = { it.artistKey }) { artist ->
                     OniSurface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -234,6 +244,7 @@ fun ArtistsScreen(
                     }
                 }
             }
+        }
         }
     }
 }

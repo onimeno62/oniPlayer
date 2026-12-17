@@ -59,6 +59,10 @@ fun GenresScreen(
             modifier = modifier.fillMaxSize()
         )
     } else {
+        Box(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
         if (layoutMode == "grid") {
             val gridState = rememberLazyGridState(
                 initialFirstVisibleItemIndex = gridIndex,
@@ -70,7 +74,7 @@ fun GenresScreen(
                     .collect { (index, offset) -> onGridScroll(index, offset) }
             }
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Adaptive(minSize = 156.dp),
                 state = gridState,
                 contentPadding = PaddingValues(
                     start = OniSkin.spacing.sm,
@@ -80,8 +84,11 @@ fun GenresScreen(
                 ),
                 horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
-                modifier = modifier.fillMaxSize()
-            ) {                items(genres, key = { it.genre }) { genre ->
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 1040.dp)
+            ) {
+                items(genres, key = { it.genre }) { genre ->
                     val songText = if (genre.songCount == 1) "1 song" else "${genre.songCount} songs"
 
                     OniSurface(
@@ -183,8 +190,11 @@ fun GenresScreen(
                     vertical = OniSkin.spacing.sm
                 ),
                 verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
-                modifier = modifier.fillMaxSize()
-            ) {                items(genres, key = { it.genre }) { genre ->
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 960.dp)
+            ) {
+                items(genres, key = { it.genre }) { genre ->
                     val songText = if (genre.songCount == 1) "1 song" else "${genre.songCount} songs"
 
                     OniSurface(
@@ -247,6 +257,7 @@ fun GenresScreen(
                     }
                 }
             }
+        }
         }
     }
 }

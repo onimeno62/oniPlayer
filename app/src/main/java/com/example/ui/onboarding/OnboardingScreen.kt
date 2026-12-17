@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.*
@@ -90,6 +92,8 @@ fun OnboardingScreen(
     ) {
         Column(
             modifier = Modifier
+                .align(Alignment.Center)
+                .widthIn(max = 540.dp)
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = OniSkin.spacing.screenHorizontal, vertical = OniSkin.spacing.md)
@@ -185,52 +189,59 @@ private fun PageContent(page: OnboardingPage, parallax: Float, reduceMotion: Boo
         animationSpec = infiniteRepeatable(tween(2600, easing = EaseInOutSine), RepeatMode.Reverse),
         label = "floatY"
     )
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = 1f - (parallax * 0.6f).coerceIn(0f, 1f) },
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val compactHeight = maxHeight < 420.dp
+        val circleSize = if (compactHeight) 112.dp else 180.dp
+        val iconSize = if (compactHeight) 52.dp else 84.dp
+
+        Column(
             modifier = Modifier
-                .size(180.dp)
-                .graphicsLayer { translationY = if (reduceMotion) 0f else float }
-                .scale(1f - (parallax * 0.15f).coerceIn(0f, 0.3f))
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(
-                            OniSkin.colors.primary.copy(alpha = 0.30f),
-                            OniSkin.colors.primaryContainer.copy(alpha = 0.55f)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .graphicsLayer { alpha = 1f - (parallax * 0.6f).coerceIn(0f, 1f) },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(circleSize)
+                    .graphicsLayer { translationY = if (reduceMotion) 0f else float }
+                    .scale(1f - (parallax * 0.15f).coerceIn(0f, 0.3f))
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                OniSkin.colors.primary.copy(alpha = 0.30f),
+                                OniSkin.colors.primaryContainer.copy(alpha = 0.55f)
+                            )
                         )
                     )
+                    .semantics { contentDescription = page.title },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = page.icon,
+                    contentDescription = null,
+                    tint = OniSkin.colors.primary,
+                    modifier = Modifier.size(iconSize)
                 )
-                .semantics { contentDescription = page.title },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = page.icon,
-                contentDescription = null,
-                tint = OniSkin.colors.primary,
-                modifier = Modifier.size(84.dp)
+            }
+            Spacer(Modifier.height(if (compactHeight) OniSkin.spacing.md else OniSkin.spacing.lg))
+            Text(
+                text = page.title,
+                style = if (compactHeight) OniSkin.typography.titleLarge else OniSkin.typography.displayMedium,
+                fontWeight = FontWeight.Bold,
+                color = OniSkin.colors.textPrimary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(OniSkin.spacing.sm))
+            Text(
+                text = page.body,
+                style = OniSkin.typography.bodyMedium,
+                color = OniSkin.colors.textSecondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = OniSkin.spacing.md)
             )
         }
-        Spacer(Modifier.height(OniSkin.spacing.lg))
-        Text(
-            text = page.title,
-            style = OniSkin.typography.displayMedium,
-            fontWeight = FontWeight.Bold,
-            color = OniSkin.colors.textPrimary,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(OniSkin.spacing.sm))
-        Text(
-            text = page.body,
-            style = OniSkin.typography.bodyMedium,
-            color = OniSkin.colors.textSecondary,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = OniSkin.spacing.md)
-        )
     }
 }

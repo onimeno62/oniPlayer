@@ -389,7 +389,7 @@ fun PlayerContent(
     val dismissThresholdPx = with(density) { 120.dp.toPx() }
 
     Surface(
-        color = OniSkin.colors.background,
+        color = if (song == null) OniSkin.colors.background else Color.Black,
         modifier = modifier
             .fillMaxSize()
             .testTag("player_screen")
@@ -415,7 +415,6 @@ fun PlayerContent(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.statusBars)
                     .padding(OniSkin.spacing.screenHorizontal),
                 contentAlignment = Alignment.Center
             ) {
@@ -475,14 +474,18 @@ fun PlayerContent(
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize()
             ) {
-                val isLandscape = maxWidth > maxHeight && maxWidth >= 540.dp
+                val isLandscape = maxWidth > maxHeight && (maxWidth >= 480.dp || maxHeight < 500.dp)
                 val availableHeight = maxHeight
                 val availableWidth = maxWidth
 
                 if (!isLandscape) {
                     val visibleLyricLines = lineCount.coerceIn(1, 3)
-                    val artworkHeight = (availableHeight * 0.62f).coerceIn(360.dp, 560.dp)
-                    val metadataBottomGap = 4.dp
+                    val estimatedLyricsHeight = if (lyricLineMode == LyricLineMode.HIDDEN) 0.dp else (28 + visibleLyricLines * 22).dp
+                    val estimatedControllerHeight = 196.dp + estimatedLyricsHeight
+                    val maxArtForViewport = (availableHeight - estimatedControllerHeight - 28.dp).coerceAtLeast(180.dp)
+                    val artworkHeight = (availableHeight * 0.60f).coerceIn(180.dp, minOf(540.dp, maxArtForViewport))
+                    val metadataBottomGap = 6.dp
+                    val fadeOverlayHeight = minOf(300.dp, artworkHeight * 0.68f)
 
                     // Portrait composition:
                     // 1) black OLED canvas
@@ -538,9 +541,9 @@ fun PlayerContent(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(300.dp)
+                                .height(fadeOverlayHeight)
                                 .align(Alignment.TopCenter)
-                                .offset(y = (artworkHeight - 300.dp).coerceAtLeast(0.dp))
+                                .offset(y = (artworkHeight - fadeOverlayHeight).coerceAtLeast(0.dp))
                                 .background(
                                     Brush.verticalGradient(
                                         0f to Color.Transparent,
@@ -560,6 +563,7 @@ fun PlayerContent(
                             onQueueClick = onOpenQueue,
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
+                                .widthIn(max = 720.dp)
                                 .fillMaxWidth()
                                 .padding(horizontal = OniSkin.spacing.screenHorizontal)
                         )
@@ -570,6 +574,7 @@ fun PlayerContent(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopCenter)
+                                .widthIn(max = 560.dp)
                                 .fillMaxWidth()
                                 .height((artworkHeight - metadataBottomGap).coerceAtLeast(0.dp))
                                 .padding(
@@ -597,6 +602,7 @@ fun PlayerContent(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
+                                .widthIn(max = 560.dp)
                                 .fillMaxWidth()
                                 .padding(
                                     start = OniSkin.spacing.screenHorizontal,
@@ -695,18 +701,22 @@ fun PlayerContent(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .background(Color.Black)
                             .windowInsetsPadding(WindowInsets.statusBars)
-                            .padding(horizontal = OniSkin.spacing.screenHorizontal, vertical = 4.dp)
+                            .padding(horizontal = OniSkin.spacing.screenHorizontal, vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         PlayerTopBar(
                             title = "NOW PLAYING",
                             subtitle = song.displayAlbum,
                             onNavigateBack = onNavigateBack,
-                            onQueueClick = onOpenQueue
+                            onQueueClick = onOpenQueue,
+                            modifier = Modifier.widthIn(max = 1040.dp)
                         )
 
                         Row(
                             modifier = Modifier
+                                .widthIn(max = 1040.dp)
                                 .fillMaxWidth()
                                 .weight(1f)
                                 .padding(vertical = 4.dp),
@@ -720,7 +730,7 @@ fun PlayerContent(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                val landscapeArtMax = (availableHeight - 120.dp).coerceIn(140.dp, 280.dp)
+                                val landscapeArtMax = (availableHeight - 104.dp).coerceIn(120.dp, 320.dp)
                                 if (audioVisualizerMode == AudioVisualizerMode.OFF.ordinal) {
                                     PlayerArtwork(
                                         song = song,

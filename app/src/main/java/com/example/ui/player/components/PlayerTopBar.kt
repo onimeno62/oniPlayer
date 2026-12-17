@@ -43,7 +43,7 @@ fun PlayerTopBar(
         IconButton(
             onClick = onNavigateBack,
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .background(OniSkin.colors.background.copy(alpha = 0.42f), CircleShape)
                 .testTag("player_back_button")
         ) {
@@ -87,7 +87,7 @@ fun PlayerTopBar(
         IconButton(
             onClick = onQueueClick,
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .background(OniSkin.colors.background.copy(alpha = 0.42f), CircleShape)
                 .testTag("player_queue_button")
         ) {

@@ -95,24 +95,25 @@ fun PlaylistCard(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(OniSkin.spacing.xxs)
                 ) {
-                    OniSurface(
-                        modifier = Modifier.size(32.dp),
-                        shape = CircleShape,
-                        variant = OniSurfaceVariant.Flat,
-                        containerColor = OniSkin.colors.surface.copy(alpha = 0.85f)
+                    IconButton(
+                        onClick = { showMenu = true },
+                        modifier = Modifier.size(48.dp)
                     ) {
-                        IconButton(
-                            onClick = { showMenu = true },
-                            modifier = Modifier.size(32.dp)
+                        OniSurface(
+                            modifier = Modifier.size(32.dp),
+                            shape = CircleShape,
+                            variant = OniSurfaceVariant.Flat,
+                            containerColor = OniSkin.colors.surface.copy(alpha = 0.85f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = "Playlist options",
-                                tint = OniSkin.colors.textPrimary,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "Playlist options",
+                                    tint = OniSkin.colors.textPrimary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
                     }
 
@@ -269,7 +270,7 @@ fun PlaylistRow(
             Box {
                 IconButton(
                     onClick = { showMenu = true },
-                    modifier = Modifier.size(40.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,

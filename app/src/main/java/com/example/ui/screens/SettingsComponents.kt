@@ -46,7 +46,7 @@ fun SettingsInfoButton(
 
     IconButton(
         onClick = { showInfo = true },
-        modifier = modifier.size(40.dp)
+        modifier = modifier.size(48.dp)
     ) {
         Icon(
             imageVector = Icons.Default.Info,

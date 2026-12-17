@@ -108,7 +108,16 @@ object GeminiMusicService {
      */
     suspend fun searchTagsMusicBrainz(title: String, artist: String): List<OnlineTagResult> = withContext(Dispatchers.IO) {
         val results = mutableListOf<OnlineTagResult>()
-        val queryStr = "recording:\"$title\" AND artist:\"$artist\""
+        val cleanTitle = title.trim()
+        val cleanArtist = artist.trim().takeUnless {
+            it.equals("Unknown", ignoreCase = true) || it.equals("Unknown Artist", ignoreCase = true)
+        }.orEmpty()
+        val queryStr = when {
+            cleanTitle.isNotEmpty() && cleanArtist.isNotEmpty() -> "recording:\"$cleanTitle\" AND artist:\"$cleanArtist\""
+            cleanTitle.isNotEmpty() -> "recording:\"$cleanTitle\""
+            cleanArtist.isNotEmpty() -> "artist:\"$cleanArtist\""
+            else -> return@withContext results
+        }
         val url = "https://musicbrainz.org/ws/2/recording?query=${java.net.URLEncoder.encode(queryStr, "UTF-8")}&fmt=json"
 
         val request = Request.Builder()
@@ -122,27 +131,29 @@ object GeminiMusicService {
                     val body = response.body?.string() ?: return@withContext results
                     val root = JSONObject(body)
                     val recordings = root.optJSONArray("recordings") ?: return@withContext results
-                    val count = minOf(recordings.length(), 3)
+                    val count = minOf(recordings.length(), 5)
                     for (i in 0 until count) {
                         val recording = recordings.getJSONObject(i)
-                        val recTitle = recording.optString("title", title)
+                        val recTitle = recording.optString("title", cleanTitle)
 
                         val artistCredit = recording.optJSONArray("artist-credit")
-                        var recArtist = artist
+                        var recArtist = cleanArtist
                         if (artistCredit != null && artistCredit.length() > 0) {
-                            recArtist = artistCredit.getJSONObject(0).optString("name", artist)
+                            recArtist = artistCredit.getJSONObject(0).optString("name", cleanArtist)
                         }
 
                         val releases = recording.optJSONArray("releases")
-                        var recAlbum = "Unknown Album"
-                        var recYear = "2024"
-                        var recTrack = "1"
-                        var recDisc = "1"
+                        var recAlbum = ""
+                        var recYear = ""
+                        var recTrack = ""
+                        val recDisc = ""
+                        var releaseMbid = ""
                         if (releases != null && releases.length() > 0) {
                             val release = releases.getJSONObject(0)
-                            recAlbum = release.optString("title", "Unknown Album")
-                            val date = release.optString("date", "2024-01-01")
-                            recYear = if (date.length >= 4) date.substring(0, 4) else "2024"
+                            releaseMbid = release.optString("id", "")
+                            recAlbum = release.optString("title", "")
+                            val date = release.optString("date", "")
+                            recYear = if (date.length >= 4) date.substring(0, 4) else ""
 
                             val media = release.optJSONArray("media")
                             if (media != null && media.length() > 0) {
@@ -150,19 +161,15 @@ object GeminiMusicService {
                                 val trackList = medium.optJSONArray("tracks")
                                 if (trackList != null && trackList.length() > 0) {
                                     val trackObj = trackList.getJSONObject(0)
-                                    recTrack = trackObj.optString("number", "1")
+                                    recTrack = trackObj.optString("number", "")
                                 }
                             }
                         }
 
-                        val releaseMbid = if (releases != null && releases.length() > 0) {
-                            releases.getJSONObject(0).optString("id", "")
-                        } else ""
+                        val score = recording.optInt("score", 100)
                         val albumArt = if (releaseMbid.isNotEmpty()) {
                             "https://coverartarchive.org/release/$releaseMbid/front"
-                        } else {
-                            "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=400&auto=format&fit=crop"
-                        }
+                        } else null
 
                         results.add(
                             OnlineTagResult(
@@ -170,16 +177,16 @@ object GeminiMusicService {
                                 artist = recArtist,
                                 album = recAlbum,
                                 albumArtist = recArtist,
-                                genre = "Pop/Rock",
-                                composer = recArtist,
+                                genre = "",
+                                composer = "",
                                 disc = recDisc,
                                 track = recTrack,
                                 year = recYear,
                                 comment = "Retrieved from MusicBrainz Live Database",
-                                bpm = "120",
+                                bpm = "",
                                 albumArtUri = albumArt,
-                                matchDescription = "Official Database Release #${i + 1}",
-                                confidence = 5.0 - (i * 0.5)
+                                matchDescription = "MusicBrainz Release #${i + 1}",
+                                confidence = (score / 20.0).coerceIn(1.0, 5.0)
                             )
                         )
                     }
@@ -199,7 +206,11 @@ object GeminiMusicService {
      */
     suspend fun searchTagsITunes(title: String, artist: String): List<OnlineTagResult> = withContext(Dispatchers.IO) {
         val results = mutableListOf<OnlineTagResult>()
-        val term = "$artist $title"
+        val cleanArtist = artist.trim().takeUnless {
+            it.equals("Unknown", ignoreCase = true) || it.equals("Unknown Artist", ignoreCase = true)
+        }.orEmpty()
+        val term = listOf(cleanArtist, title.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+        if (term.isEmpty()) return@withContext results
         val url = "https://itunes.apple.com/search?term=${java.net.URLEncoder.encode(term, "UTF-8")}&entity=song&limit=5"
 
         val request = Request.Builder()
@@ -217,22 +228,20 @@ object GeminiMusicService {
                     for (i in 0 until count) {
                         val trackObj = jsonResults.getJSONObject(i)
                         val recTitle = trackObj.optString("trackName", title)
-                        val recArtist = trackObj.optString("artistName", artist)
-                        val recAlbum = trackObj.optString("collectionName", "Unknown Album")
-                        val recGenre = trackObj.optString("primaryGenreName", "Pop")
-                        
+                        val recArtist = trackObj.optString("artistName", cleanArtist)
+                        val recAlbum = trackObj.optString("collectionName", "")
+                        val recGenre = trackObj.optString("primaryGenreName", "")
+
                         val releaseDate = trackObj.optString("releaseDate", "")
-                        val recYear = if (releaseDate.length >= 4) releaseDate.substring(0, 4) else "2026"
-                        
-                        val recTrack = trackObj.optInt("trackNumber", 1).toString()
-                        val recDisc = trackObj.optInt("discNumber", 1).toString()
-                        
+                        val recYear = if (releaseDate.length >= 4) releaseDate.substring(0, 4) else ""
+
+                        val recTrack = trackObj.optInt("trackNumber", 0).takeIf { it > 0 }?.toString().orEmpty()
+                        val recDisc = trackObj.optInt("discNumber", 0).takeIf { it > 0 }?.toString().orEmpty()
+
                         val artworkUrl100 = trackObj.optString("artworkUrl100", "")
                         val albumArt = if (artworkUrl100.isNotEmpty()) {
                             artworkUrl100.replace("100x100bb.jpg", "600x600bb.jpg")
-                        } else {
-                            "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=400"
-                        }
+                        } else null
 
                         results.add(
                             OnlineTagResult(
@@ -241,12 +250,12 @@ object GeminiMusicService {
                                 album = recAlbum,
                                 albumArtist = recArtist,
                                 genre = recGenre,
-                                composer = recArtist,
+                                composer = "",
                                 disc = recDisc,
                                 track = recTrack,
                                 year = recYear,
                                 comment = "Retrieved from iTunes Live Database",
-                                bpm = "120",
+                                bpm = "",
                                 albumArtUri = albumArt,
                                 matchDescription = "iTunes Release #${i + 1}",
                                 confidence = 5.0 - (i * 0.3)
@@ -309,7 +318,11 @@ object GeminiMusicService {
      */
     suspend fun searchTagsDeezer(title: String, artist: String): List<OnlineTagResult> = withContext(Dispatchers.IO) {
         val results = mutableListOf<OnlineTagResult>()
-        val query = "$artist $title"
+        val cleanArtist = artist.trim().takeUnless {
+            it.equals("Unknown", ignoreCase = true) || it.equals("Unknown Artist", ignoreCase = true)
+        }.orEmpty()
+        val query = listOf(cleanArtist, title.trim()).filter { it.isNotEmpty() }.joinToString(" ")
+        if (query.isEmpty()) return@withContext results
         val url = "https://api.deezer.com/search?q=${java.net.URLEncoder.encode(query, "UTF-8")}&limit=5"
 
         val request = Request.Builder()
@@ -327,13 +340,16 @@ object GeminiMusicService {
                     for (i in 0 until count) {
                         val trackObj = data.getJSONObject(i)
                         val recTitle = trackObj.optString("title", title)
-                        
+
                         val artistObj = trackObj.optJSONObject("artist")
-                        val recArtist = artistObj?.optString("name", artist) ?: artist
-                        
+                        val recArtist = artistObj?.optString("name", cleanArtist) ?: cleanArtist
+
                         val albumObj = trackObj.optJSONObject("album")
-                        val recAlbum = albumObj?.optString("title", "Unknown Album") ?: "Unknown Album"
-                        val albumArt = albumObj?.optString("cover_medium", "") ?: ""
+                        val recAlbum = albumObj?.optString("title", "") ?: ""
+                        val albumArt = (albumObj?.optString("cover_big", "")?.takeIf { it.isNotBlank() }
+                            ?: albumObj?.optString("cover_medium", "")?.takeIf { it.isNotBlank() })
+                        val recTrack = trackObj.optInt("track_position", 0).takeIf { it > 0 }?.toString().orEmpty()
+                        val recBpm = trackObj.optDouble("bpm", 0.0).takeIf { it > 0.0 }?.toInt()?.toString().orEmpty()
 
                         results.add(
                             OnlineTagResult(
@@ -341,14 +357,14 @@ object GeminiMusicService {
                                 artist = recArtist,
                                 album = recAlbum,
                                 albumArtist = recArtist,
-                                genre = "Pop",
-                                composer = recArtist,
-                                disc = "1",
-                                track = "1",
-                                year = "2024",
+                                genre = "",
+                                composer = "",
+                                disc = "",
+                                track = recTrack,
+                                year = "",
                                 comment = "Retrieved from Deezer Live Database",
-                                bpm = "120",
-                                albumArtUri = albumArt.ifEmpty { "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=400" },
+                                bpm = recBpm,
+                                albumArtUri = albumArt,
                                 matchDescription = "Deezer Release #${i + 1}",
                                 confidence = 5.0 - (i * 0.3)
                             )
@@ -428,30 +444,7 @@ object GeminiMusicService {
             Log.e(TAG, "searchTagsOnlineMulti failed: ${e.message}", e)
         }
 
-        if (results.isNotEmpty()) {
-            return@withContext results
-        }
-
-        val capitalizedTitle = title.trim().split(" ").joinToString(" ") { it.replaceFirstChar { char -> char.uppercase() } }
-        val capitalizedArtist = artist.trim().split(" ").joinToString(" ") { it.replaceFirstChar { char -> char.uppercase() } }
-        return@withContext listOf(
-            OnlineTagResult(
-                title = capitalizedTitle,
-                artist = capitalizedArtist,
-                album = "The Ultimate $capitalizedTitle - Single",
-                albumArtist = capitalizedArtist,
-                genre = "Electronic / Synthwave",
-                composer = capitalizedArtist,
-                disc = "1",
-                track = "1",
-                year = "2026",
-                comment = "Local Cached Fallback Search",
-                bpm = "120",
-                albumArtUri = "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=400&auto=format&fit=crop",
-                matchDescription = "Official Digital Release (Local Fallback)",
-                confidence = 5.0
-            )
-        )
+        return@withContext results
     }
 
     fun cleanMusicTitle(title: String): String {
@@ -1295,11 +1288,11 @@ object GeminiMusicService {
                         val comment = jsonObject.optString("comment", "Identified by Gemini Fingerprint")
                         val bpm = jsonObject.optString("bpm", "120")
 
-                        var albumArt = "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=400"
+                        var albumArt: String? = null
                         try {
                             val onlineResults = searchTagsITunes(title, artist)
                             if (onlineResults.isNotEmpty()) {
-                                albumArt = onlineResults[0].albumArtUri ?: albumArt
+                                albumArt = onlineResults[0].albumArtUri
                             }
                         } catch (ex: Exception) {
                             Log.w(TAG, "Failed to fetch album art for fingerprint match: ${ex.message}")
@@ -1386,9 +1379,8 @@ object GeminiMusicService {
                                 val appleArtwork = appleMusic?.optJSONObject("artwork")
                                 albumArt = appleArtwork?.optString("url")?.replace("{w}x{h}", "400x400")
                             }
-                            
-                            if (albumArt.isNullOrEmpty()) {
-                                albumArt = "https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?q=80&w=400"
+                            if (albumArt.isNullOrBlank()) {
+                                albumArt = null
                             }
 
                             if (title.isNotEmpty() && artist.isNotEmpty()) {

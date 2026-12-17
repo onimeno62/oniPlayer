@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -47,14 +49,15 @@ fun MixCard(
     modifier: Modifier = Modifier
 ) {
     OniSurface(
-        modifier = modifier.height(84.dp),
+        modifier = modifier.heightIn(min = 84.dp),
         variant = OniSurfaceVariant.Soft,
         shape = OniSkin.shapes.card,
         onClick = onClick
     ) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
+                .heightIn(min = 84.dp)
                 .background(
                     Brush.horizontalGradient(
                         listOf(
@@ -66,8 +69,9 @@ fun MixCard(
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = OniSkin.spacing.sm),
+                    .fillMaxWidth()
+                    .heightIn(min = 84.dp)
+                    .padding(horizontal = OniSkin.spacing.sm, vertical = OniSkin.spacing.xs),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -86,7 +90,7 @@ fun MixCard(
                         style = OniSkin.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = OniSkin.colors.textPrimary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
@@ -101,18 +105,25 @@ fun MixCard(
                     Spacer(modifier = Modifier.width(OniSkin.spacing.xxs))
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
-                            .background(tint)
                             .clickable(role = Role.Button, onClickLabel = "Play $title", onClick = onPlay),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.PlayArrow,
-                            contentDescription = "Play $title",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(tint),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "Play $title",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -65,7 +65,6 @@ private const val CAT_RECENT = 7
 private const val CAT_PLAYLISTS = 8
 private const val CAT_SMART = 9
 private const val CAT_BATCH = 10
-private const val CAT_ADV_SEARCH = 11
 private const val CAT_HIGH_RATED = 12
 private const val CAT_NEVER = 13
 
@@ -80,14 +79,6 @@ private fun hostSortSongs(list: List<SongEntity>, sortBy: String, ascending: Boo
     else if (ascending && sortBy == "play_count") result.reversed()
     else result
 }
-
-private fun hostFilterSongs(list: List<SongEntity>, query: String): List<SongEntity> =
-    if (query.isBlank()) list else list.filter {
-        it.displayTitle.contains(query, ignoreCase = true) ||
-            it.displayArtist.contains(query, ignoreCase = true) ||
-            it.displayAlbum.contains(query, ignoreCase = true) ||
-            it.displayGenre.contains(query, ignoreCase = true)
-    }
 
 /**
  * New library host. Replaces the legacy LibraryScreen composable as the Library tab body.
@@ -113,7 +104,6 @@ fun LibraryHostScreen(
     val favorites by viewModel.favoriteSongs.collectAsStateWithLifecycle()
     val playlists by viewModel.allPlaylists.collectAsStateWithLifecycle()
     val artistSummaries by viewModel.allArtistSummaries.collectAsStateWithLifecycle()
-    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
     val currentSong by viewModel.audioEngine.currentSong.collectAsStateWithLifecycle()
     val isPlaying by viewModel.audioEngine.isPlaying.collectAsStateWithLifecycle()
@@ -160,11 +150,6 @@ fun LibraryHostScreen(
         }
     }
     BackHandler(enabled = activeCategoryIndex != null, onBack = goBack)
-
-    // Contextual search starts fresh on every navigation step
-    LaunchedEffect(activeCategoryIndex, selectedGroup, activePlaylist?.name, activeSmartPlaylistType) {
-        viewModel.updateSearchQuery("")
-    }
 
     // Inside a category the dashboard resume card is never visible -> mini-player may show.
     val latestResumeVisibleChange by rememberUpdatedState(onDashboardResumeVisibleChange)
@@ -241,21 +226,20 @@ fun LibraryHostScreen(
     val folderUiModels = remember(songs) { songs.toFolderUiModels() }
     val genreUiModels = remember(songs) { songs.toGenreUiModels() }
 
-    val categoryList = listOf(
-        CategoryInfo("All Songs", "${songs.size} songs", Icons.Default.MusicNote, Color(0x1F9C27B0), Color(0xFF9C27B0)),
-        CategoryInfo("Folders", "${uniqueFolders.size} folders", Icons.Default.Folder, Color(0x1F2196F3), Color(0xFF2196F3)),
-        CategoryInfo("Albums", "${uniqueAlbums.size} albums", Icons.Default.Album, Color(0x1FE91E63), Color(0xFFE91E63)),
-        CategoryInfo("Artists", "${uniqueArtists.size} artists", Icons.Default.Person, Color(0x1F009688), Color(0xFF009688)),
-        CategoryInfo("Genres", "${uniqueGenres.size} genres", Icons.Default.Category, Color(0x1FFF9800), Color(0xFFFF9800)),
-        CategoryInfo("Favorites", "${favorites.size} favorite songs", Icons.Filled.Favorite, Color(0x1FF44336), Color(0xFFF44336)),
-        CategoryInfo("Most Played", "${mostPlayedSongs.size} played", Icons.Default.Whatshot, Color(0x1FFFC107), Color(0xFFFFB300)),
-        CategoryInfo("Recently Added", "${recentlyAddedSongs.size} added", Icons.Default.Schedule, Color(0x1F4CAF50), Color(0xFF4CAF50)),
-        CategoryInfo("Playlists", "${playlists.size} playlists", Icons.AutoMirrored.Filled.QueueMusic, Color(0x1F03A9F4), Color(0xFF03A9F4)),
-        CategoryInfo("Smart Playlists", "4 dynamic lists", Icons.Default.AutoAwesome, Color(0x1F673AB7), Color(0xFF673AB7)),
-        CategoryInfo("Batch Tag Editor", "Multi-edit tags", Icons.Default.EditNote, Color(0x1F3F51B5), Color(0xFF3F51B5)),
-        CategoryInfo("Advanced Search", "Filters & fields", Icons.Default.ManageSearch, Color(0x1F607D8B), Color(0xFF607D8B)),
-        CategoryInfo("High Rated", "${highRatedSongs.size} tracks", Icons.Default.Star, Color(0x1FFFC107), Color(0xFFFFB300)),
-        CategoryInfo("Never Played", "${neverPlayedSongs.size} tracks", Icons.Default.Explore, Color(0x1F009688), Color(0xFF009688))
+    val categoryMap = mapOf(
+        CAT_ALL to CategoryInfo("All Songs", "${songs.size} songs", Icons.Default.MusicNote, Color(0x1F9C27B0), Color(0xFF9C27B0)),
+        CAT_FOLDERS to CategoryInfo("Folders", "${uniqueFolders.size} folders", Icons.Default.Folder, Color(0x1F2196F3), Color(0xFF2196F3)),
+        CAT_ALBUMS to CategoryInfo("Albums", "${uniqueAlbums.size} albums", Icons.Default.Album, Color(0x1FE91E63), Color(0xFFE91E63)),
+        CAT_ARTISTS to CategoryInfo("Artists", "${uniqueArtists.size} artists", Icons.Default.Person, Color(0x1F009688), Color(0xFF009688)),
+        CAT_GENRES to CategoryInfo("Genres", "${uniqueGenres.size} genres", Icons.Default.Category, Color(0x1FFF9800), Color(0xFFFF9800)),
+        CAT_FAVORITES to CategoryInfo("Favorites", "${favorites.size} favorite songs", Icons.Filled.Favorite, Color(0x1FF44336), Color(0xFFF44336)),
+        CAT_MOST_PLAYED to CategoryInfo("Most Played", "${mostPlayedSongs.size} played", Icons.Default.Whatshot, Color(0x1FFFC107), Color(0xFFFFB300)),
+        CAT_RECENT to CategoryInfo("Recently Added", "${recentlyAddedSongs.size} added", Icons.Default.Schedule, Color(0x1F4CAF50), Color(0xFF4CAF50)),
+        CAT_PLAYLISTS to CategoryInfo("Playlists", "${playlists.size} playlists", Icons.AutoMirrored.Filled.QueueMusic, Color(0x1F03A9F4), Color(0xFF03A9F4)),
+        CAT_SMART to CategoryInfo("Smart Playlists", "4 dynamic lists", Icons.Default.AutoAwesome, Color(0x1F673AB7), Color(0xFF673AB7)),
+        CAT_BATCH to CategoryInfo("Batch Tag Editor", "Multi-edit tags", Icons.Default.EditNote, Color(0x1F3F51B5), Color(0xFF3F51B5)),
+        CAT_HIGH_RATED to CategoryInfo("High Rated", "${highRatedSongs.size} tracks", Icons.Default.Star, Color(0x1FFFC107), Color(0xFFFFB300)),
+        CAT_NEVER to CategoryInfo("Never Played", "${neverPlayedSongs.size} tracks", Icons.Default.Explore, Color(0x1F009688), Color(0xFF009688))
     )
 
     // Songs belonging to the current screen (static; used for header stats and Play All / Shuffle)
@@ -309,19 +293,14 @@ fun LibraryHostScreen(
         activeCategoryIndex == CAT_PLAYLISTS || activeCategoryIndex == CAT_SMART -> emptyList()
         else -> baseSongs
     }
-    val visibleSongs: List<SongEntity> = remember(headerBaseSongs, searchQuery, sortBy, isSortAscending, activeCategoryIndex, activePlaylist, activeSmartPlaylistType) {
-        val filtered = hostFilterSongs(headerBaseSongs, searchQuery)
-        if (activeCategoryIndex == CAT_MOST_PLAYED || activeCategoryIndex == CAT_RECENT || activeSmartPlaylistType == "Recently Played") filtered
-        else hostSortSongs(filtered, sortBy, isSortAscending)
+    val visibleSongs: List<SongEntity> = remember(headerBaseSongs, sortBy, isSortAscending, activeCategoryIndex, activePlaylist, activeSmartPlaylistType) {
+        if (activeCategoryIndex == CAT_MOST_PLAYED || activeCategoryIndex == CAT_RECENT || activeSmartPlaylistType == "Recently Played") headerBaseSongs
+        else hostSortSongs(headerBaseSongs, sortBy, isSortAscending)
     }
 
     // ---- dashboard ----------------------------------------------------------------------------
     val index = activeCategoryIndex
     if (index == null) {
-        val dashboardSorted = remember(songs, searchQuery, sortBy, isSortAscending) {
-            hostSortSongs(hostFilterSongs(songs, searchQuery), sortBy, isSortAscending)
-        }
-
         // "Jump back in": prefer the playlist the current song was started from, else its album.
         val jumpBackSong = currentSong ?: lastPlayedSong
         val jumpBackAlbum = remember(jumpBackSong?.id, albumUiModels) {
@@ -348,7 +327,6 @@ fun LibraryHostScreen(
 
         LibraryDashboardScreen(
             songs = songs,
-            sortedSongs = dashboardSorted,
             currentSong = currentSong,
             isPlaying = isPlaying,
             lastPlayedSong = lastPlayedSong,
@@ -365,11 +343,9 @@ fun LibraryHostScreen(
                 genres = genreUiModels.size,
                 playlists = playlists.size
             ),
-            searchQuery = searchQuery,
             isScanning = isScanning,
             showOptionsMenu = { showOptionsMenu = true },
             onRescan = triggerScanWithPermission,
-            onOpenSearch = { viewModel.openSearch() },
             onSelectCategory = { viewModel.setActiveCategoryIndex(it) },
             onPlaySong = { song, list -> viewModel.playSong(song, list) },
             onShowTrackMenu = { songForMenu = it },
@@ -405,7 +381,7 @@ fun LibraryHostScreen(
         val isSongScreen = LibraryPreferencesStore.isSongCategory(index) || (group != null && !isDetailBody)
 
         // header content
-        val categoryTitle = categoryList.getOrNull(index)?.title ?: "Library"
+        val categoryTitle = categoryMap[index]?.title ?: "Library"
         val activeAlbum = if (index == CAT_ALBUMS && group != null) albumUiModels.find { it.albumKey == group } else null
         val title = when {
             group != null -> when (index) {
@@ -431,7 +407,6 @@ fun LibraryHostScreen(
             CAT_PLAYLISTS -> if (activePlaylist != null) "Playlist" else "${playlists.size} playlists"
             CAT_SMART -> if (activeSmartPlaylistType != null) "Smart playlist" else "4 dynamic lists"
             CAT_BATCH -> "Multi-edit tags"
-            CAT_ADV_SEARCH -> "Filters & fields"
             else -> libraryStatsLine(baseSongs.size, baseSongs.sumOf { it.duration.toLong() }, extra)
         }
         val headerArtwork = remember(baseSongs) {
@@ -461,7 +436,7 @@ fun LibraryHostScreen(
             key(index, group, activePlaylist?.name, activeSmartPlaylistType) {
                 LibraryStickyHeader(
                     title = title,
-                    icon = categoryList.getOrNull(index)?.icon ?: Icons.Default.LibraryMusic,
+                    icon = categoryMap[index]?.icon ?: Icons.Default.LibraryMusic,
                     statsText = statsText,
                     artworkUri = headerArtwork,
                     overline = overline,
@@ -475,8 +450,6 @@ fun LibraryHostScreen(
                             viewModel.playSong(shuffled.first(), shuffled)
                         }
                     },
-                    searchQuery = searchQuery,
-                    onSearchQueryChange = { viewModel.updateSearchQuery(it) },
                     onOpenMenu = { showOptionsMenu = true },
                     onArtworkAction = if (index == CAT_ARTISTS && group != null) {
                         { artistArtworkActionRequest++ }
@@ -485,8 +458,7 @@ fun LibraryHostScreen(
                     },
                     playlistActions = index == CAT_PLAYLISTS && activePlaylist == null,
                     onNewPlaylist = { showNewPlaylistDialog = true },
-                    onImportPlaylist = { importPlaylistLauncher.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/octet-stream", "text/plain")) },
-                    onOpenFullSearch = { query -> viewModel.openSearch(query = query) }
+                    onImportPlaylist = { importPlaylistLauncher.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "application/octet-stream", "text/plain")) }
                 )
             }
 
@@ -500,11 +472,7 @@ fun LibraryHostScreen(
                         SongsListView(visibleSongs, viewModel, sortBy, isSortAscending, onMenu, songStyle)
                     } else {
                         FoldersScreen(
-                            folders = folderUiModels.filter {
-                                searchQuery.isBlank() ||
-                                    it.displayName.contains(searchQuery, true) ||
-                                    it.folderPath.contains(searchQuery, true)
-                            },
+                            folders = folderUiModels,
                             layoutMode = categoryStyle,
                             onFolderClick = { viewModel.setSelectedGroup(it.folderPath) },
                             gridIndex = viewModel.groupedGridIndex,
@@ -531,11 +499,7 @@ fun LibraryHostScreen(
                         }
                     } else {
                         AlbumsScreen(
-                            albums = albumUiModels.filter {
-                                searchQuery.isBlank() ||
-                                    it.title.contains(searchQuery, true) ||
-                                    it.artist.contains(searchQuery, true)
-                            },
+                            albums = albumUiModels,
                             layoutMode = categoryStyle,
                             onAlbumClick = { viewModel.setSelectedGroup(it.albumKey) },
                             gridIndex = viewModel.albumsGridIndex,
@@ -566,7 +530,7 @@ fun LibraryHostScreen(
                         }
                     } else {
                         ArtistsScreen(
-                            artists = artistUiModels.filter { searchQuery.isBlank() || it.name.contains(searchQuery, true) },
+                            artists = artistUiModels,
                             layoutMode = categoryStyle,
                             onArtistClick = { viewModel.setSelectedGroup(it.artistKey) },
                             gridIndex = viewModel.artistsGridIndex,
@@ -582,7 +546,7 @@ fun LibraryHostScreen(
                         SongsListView(visibleSongs, viewModel, sortBy, isSortAscending, onMenu, songStyle)
                     } else {
                         GenresScreen(
-                            genres = genreUiModels.filter { searchQuery.isBlank() || it.genre.contains(searchQuery, true) },
+                            genres = genreUiModels,
                             layoutMode = categoryStyle,
                             onGenreClick = { viewModel.setSelectedGroup(it.genre) },
                             gridIndex = viewModel.groupedGridIndex,
@@ -596,15 +560,11 @@ fun LibraryHostScreen(
 
                     CAT_PLAYLISTS -> PlaylistsView(
                         songs,
-                        playlists.filter { searchQuery.isBlank() || it.name.contains(searchQuery, true) },
+                        playlists,
                         viewModel, activePlaylist, { viewModel.setActivePlaylist(it) }, onMenu, categoryStyle
                     )
                     CAT_SMART -> SmartPlaylistsView(songs, favorites, viewModel, activeSmartPlaylistType, { viewModel.setActiveSmartPlaylistType(it) }, onMenu)
                     CAT_BATCH -> BatchTagEditorView(songs, viewModel)
-                    CAT_ADV_SEARCH -> LaunchedEffect(Unit) {
-                        viewModel.openSearch(expandFilters = true)
-                        viewModel.setActiveCategoryIndex(null)
-                    }
                 }
             }
         }

@@ -42,8 +42,13 @@ fun EqualizerScreen(viewModel: MusicPlayerViewModel) {
     var showSaveDialog by remember { mutableStateOf(false) }
     var presetNameToSave by remember { mutableStateOf("") }
 
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
     Column(
         modifier = Modifier
+            .widthIn(max = 840.dp)
             .fillMaxSize()
             .padding(horizontal = OniSkin.spacing.screenHorizontal, vertical = OniSkin.spacing.sm)
             .verticalScroll(scrollState),
@@ -121,6 +126,7 @@ fun EqualizerScreen(viewModel: MusicPlayerViewModel) {
             }
         }
         Spacer(modifier = Modifier.height(OniSkin.spacing.xxl))
+    }
     }
 
     if (showSaveDialog) {

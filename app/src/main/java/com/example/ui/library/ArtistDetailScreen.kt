@@ -40,8 +40,10 @@ import com.example.ui.library.components.SongRow
 import com.example.ui.library.model.AlbumUiModel
 import com.example.ui.library.model.ArtistUiModel
 import com.example.ui.theme.LocalAccentColor
+import com.example.ui.theme.adaptiveColumnsForWidth
 import kotlinx.coroutines.launch
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
 
@@ -65,7 +67,7 @@ fun ArtistDetailScreen(
     var showImagePickerDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
             try {
@@ -104,7 +106,8 @@ fun ArtistDetailScreen(
     val accentColor = LocalAccentColor.current
 
     Box(
-        modifier = modifier.fillMaxSize()
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
         LaunchedEffect(artworkActionRequest) {
             if (artworkActionRequest > 0) {
@@ -117,13 +120,13 @@ fun ArtistDetailScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .widthIn(max = 1040.dp)
                 .verticalScroll(rememberScrollState())
         ) {
             // The sticky library header owns the artist artwork action and all playback actions.
             Spacer(modifier = Modifier.height(12.dp))
 
         // Biography / Artist Summary Section
-        val accentColor = LocalAccentColor.current
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -206,38 +209,48 @@ fun ArtistDetailScreen(
                         }
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // Collapse / expand the story body to keep the artist page compact.
                             IconButton(
                                 onClick = { isBiographyExpanded = !isBiographyExpanded },
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f), CircleShape)
+                                modifier = Modifier.size(48.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (isBiographyExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                    contentDescription = if (isBiographyExpanded) "Collapse artist story" else "Expand artist story",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isBiographyExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                                        contentDescription = if (isBiographyExpanded) "Collapse artist story" else "Expand artist story",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
 
                             // Refresh button
                             IconButton(
                                 onClick = { viewModel.searchArtistSummaryOnline(artist.name) },
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f), CircleShape),
+                                modifier = Modifier.size(48.dp),
                                 enabled = !isSearchingSummary
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Refresh,
-                                    contentDescription = "Regenerate biography",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Refresh,
+                                        contentDescription = "Regenerate biography",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
 
                             // Edit button
@@ -246,17 +259,22 @@ fun ArtistDetailScreen(
                                     editBiographyText = summary ?: ""
                                     showEditDialog = true
                                 },
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f), CircleShape),
+                                modifier = Modifier.size(48.dp),
                                 enabled = !isSearchingSummary
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Edit biography",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit biography",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -421,16 +439,20 @@ fun ArtistDetailScreen(
                         // Manual Local Storage Picker Button
                         Button(
                             onClick = {
-                                imagePickerLauncher.launch("image/*")
+                                imagePickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
                             },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.secondary
                             ),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                         ) {
                             Icon(Icons.Default.FolderOpen, contentDescription = null)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Pick from Local Storage")
+                            Text("Pick from Photos")
                         }
 
                         Text(
@@ -521,15 +543,21 @@ fun ArtistDetailScreen(
                                         },
                                         modifier = Modifier
                                             .align(Alignment.CenterStart)
-                                            .padding(start = 12.dp)
-                                            .background(Color.Black.copy(alpha = 0.5f), CircleShape)
-                                            .size(36.dp)
+                                            .padding(start = 4.dp)
+                                            .size(48.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                            contentDescription = "Previous photo",
-                                            tint = Color.White
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                                contentDescription = "Previous photo",
+                                                tint = Color.White
+                                            )
+                                        }
                                     }
                                 }
 
@@ -543,15 +571,21 @@ fun ArtistDetailScreen(
                                         },
                                         modifier = Modifier
                                             .align(Alignment.CenterEnd)
-                                            .padding(end = 12.dp)
-                                            .background(Color.Black.copy(alpha = 0.5f), CircleShape)
-                                            .size(36.dp)
+                                            .padding(end = 4.dp)
+                                            .size(48.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                            contentDescription = "Next photo",
-                                            tint = Color.White
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                                contentDescription = "Next photo",
+                                                tint = Color.White
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -627,7 +661,8 @@ fun ArtistDetailScreen(
                 items(albumsByArtist, key = { it.albumKey }) { album ->
                     AlbumCard(
                         album = album,
-                        onClick = {} // Not clickable this stage per spec
+                        onClick = {}, // Not clickable this stage per spec
+                        modifier = Modifier.width(160.dp)
                     )
                 }
             }
@@ -650,32 +685,35 @@ fun ArtistDetailScreen(
                 icon = Icons.Default.LibraryMusic
             )
         } else if (layoutMode == "grid") {
-            val songChunks = remember(sortedSongs) { sortedSongs.chunked(2) }
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 110.dp) // Provide ample bottom space for playback bar
+                    .padding(bottom = 110.dp)
             ) {
-                songChunks.forEach { chunk ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        chunk.forEach { song ->
-                            Box(modifier = Modifier.weight(1f)) {
-                                ArtistSongGridCard(
-                                    song = song,
-                                    viewModel = viewModel,
-                                    onShowTrackMenu = onShowTrackMenu,
-                                    currentSong = currentSong,
-                                    isPlaying = isPlaying
-                                )
+                val columns = adaptiveColumnsForWidth(maxWidth, minItemWidth = 156.dp, horizontalPadding = 32.dp)
+                val songChunks = remember(sortedSongs, columns) { sortedSongs.chunked(columns) }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    songChunks.forEach { chunk ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            chunk.forEach { song ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    ArtistSongGridCard(
+                                        song = song,
+                                        viewModel = viewModel,
+                                        onShowTrackMenu = onShowTrackMenu,
+                                        currentSong = currentSong,
+                                        isPlaying = isPlaying
+                                    )
+                                }
                             }
-                        }
-                        if (chunk.size < 2) {
-                            Box(modifier = Modifier.weight(1f))
+                            repeat(columns - chunk.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
@@ -748,16 +786,21 @@ fun ArtistSongGridCard(
                     onClick = { onShowTrackMenu(song) },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.4f), CircleShape)
-                        .size(28.dp)
+                        .size(48.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "More options",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "More options",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
 
                 if (isCurrent && isPlaying) {

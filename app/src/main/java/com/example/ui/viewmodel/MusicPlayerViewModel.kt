@@ -314,10 +314,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     /** Poweramp-style repeat mode (off / list / song / single song). */
     val repeatMode: StateFlow<RepeatMode> = audioEngine.repeatMode
 
-    // Search query for library
-    private val _searchQuery = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
-
     data class SearchLaunchRequest(
         val query: String = "",
         val expandFilters: Boolean = false,
@@ -610,15 +606,10 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     fun goToLibraryDashboard() {
         _currentTab.value = 0
         _activeCategoryIndex.value = null
-        _searchQuery.value = ""
     }
 
     fun selectCategory(index: Int) {
         _activeCategoryIndex.value = index
-    }
-
-    fun updateSearchQuery(query: String) {
-        _searchQuery.value = query
     }
 
     fun openSearch(query: String = "", expandFilters: Boolean = false) {

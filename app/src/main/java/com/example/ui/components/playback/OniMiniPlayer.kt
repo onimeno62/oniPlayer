@@ -41,20 +41,26 @@ fun OniMiniPlayer(
 ) {
     // Use the compact secondary-control token rather than the 64dp full-player default.
     val controlSize = OniSkin.playbackControls.secondaryControlSize.coerceAtLeast(48.dp)
-    OniSurface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = OniSkin.spacing.screenHorizontal, vertical = 6.dp)
-            .clip(shape)
-            .clickable(
-                role = Role.Button,
-                onClickLabel = "Open Player",
-                onClick = onPlayerClick
-            ),
-        variant = surfaceVariant,
-        shape = shape,
-        elevation = OniSkin.elevation.raised
+            .padding(horizontal = OniSkin.spacing.screenHorizontal, vertical = 6.dp),
+        contentAlignment = Alignment.Center
     ) {
+        OniSurface(
+            modifier = Modifier
+                .widthIn(max = 580.dp)
+                .fillMaxWidth()
+                .clip(shape)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "Open Player",
+                    onClick = onPlayerClick
+                ),
+            variant = surfaceVariant,
+            shape = shape,
+            elevation = OniSkin.elevation.raised
+        ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -111,6 +117,7 @@ fun OniMiniPlayer(
                 color = OniSkin.colors.primary,
                 trackColor = OniSkin.colors.outline.copy(alpha = 0.15f)
             )
+        }
         }
     }
 }

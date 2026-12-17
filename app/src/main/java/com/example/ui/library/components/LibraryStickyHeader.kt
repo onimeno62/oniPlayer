@@ -1,43 +1,31 @@
 package com.example.ui.library.components
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.ManageSearch
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SettingsSuggest
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import kotlinx.coroutines.delay
-import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.OniSkin
 
 /**
@@ -46,13 +34,7 @@ import com.example.ui.theme.OniSkin
  * Layout:
  *  - top row: back icon (start), and the title when [collapsed]
  *  - middle (expanded only): category icon + name, and a static stats line under it
- *  - bottom row: Play All, Shuffle, Search, Library menu
- *
- * Background = blurred cover art + dark gradient, same treatment as the previous hero.
- * Render it OUTSIDE the scrolling list (Column: header, then Box(weight(1f)) { list }) so it stays
- * pinned. Drive [collapsed] from list scroll state (e.g. firstVisibleItemIndex > 0).
- *
- * Search is contextual: it filters the current category. Input is debounced 300ms.
+ *  - bottom row: Play All, Shuffle, Library menu (or playlist actions)
  */
 @Composable
 fun LibraryStickyHeader(
@@ -63,8 +45,6 @@ fun LibraryStickyHeader(
     onBack: () -> Unit,
     onPlayAll: () -> Unit,
     onShuffle: () -> Unit,
-    searchQuery: String,
-    onSearchQueryChange: (String) -> Unit,
     onOpenMenu: () -> Unit,
     modifier: Modifier = Modifier,
     overline: String? = null,
@@ -73,43 +53,33 @@ fun LibraryStickyHeader(
     onArtworkAction: (() -> Unit)? = null,
     playlistActions: Boolean = false,
     onNewPlaylist: (() -> Unit)? = null,
-    onImportPlaylist: (() -> Unit)? = null,
-    onOpenFullSearch: ((String) -> Unit)? = null
+    onImportPlaylist: (() -> Unit)? = null
 ) {
-    val reduceMotion = LocalReduceMotion.current
-    val targetHeight = if (collapsed) 160.dp else 244.dp
-    val height by if (reduceMotion) {
-        remember(targetHeight) { mutableStateOf(targetHeight) }
-    } else {
-        animateDpAsState(targetHeight, label = "headerHeight")
-    }
-    var searchOpen by rememberSaveable { mutableStateOf(searchQuery.isNotBlank()) }
+    val minHeaderHeight = if (collapsed) 136.dp else 216.dp
     val onDark = Color.White
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
+            .heightIn(min = minHeaderHeight)
+            .animateContentSize()
             .clipToBounds()
     ) {
-        // Fixed 244.dp height backdrop avoids re-blurring on every frame during collapse animations.
         if (artworkUri != null) {
             AsyncImage(
                 model = artworkUri,
                 contentDescription = null,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .requiredHeight(244.dp)
-                    .align(Alignment.TopCenter)
+                    .matchParentSize()
                     .blur(24.dp),
                 contentScale = ContentScale.Crop,
                 alpha = 0.42f
             )
         } else {
-            Box(Modifier.fillMaxSize().background(OniSkin.colors.primaryContainer))
+            Box(Modifier.matchParentSize().background(OniSkin.colors.primaryContainer))
         }
         Box(
-            Modifier.fillMaxSize().background(
+            Modifier.matchParentSize().background(
                 Brush.verticalGradient(
                     listOf(
                         OniSkin.colors.primary.copy(alpha = 0.10f),
@@ -122,9 +92,9 @@ fun LibraryStickyHeader(
 
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .padding(horizontal = OniSkin.spacing.screenHorizontal, vertical = OniSkin.spacing.sm),
-            verticalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm)
         ) {
             // Top: back (+ title when collapsed)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -202,45 +172,39 @@ fun LibraryStickyHeader(
                 if (playlistActions) {
                     Button(
                         onClick = { onNewPlaylist?.invoke() },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("header_new_playlist"),
                         shape = OniSkin.shapes.button,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = OniSkin.colors.primary,
                             contentColor = OniSkin.colors.onPrimary
                         )
                     ) {
-                        Text("New Playlist", style = OniSkin.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "New Playlist",
+                            style = OniSkin.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     OutlinedButton(
                         onClick = { onImportPlaylist?.invoke() },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("header_import_playlist"),
                         shape = OniSkin.shapes.button
                     ) {
-                        Text("Import", style = OniSkin.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Import",
+                            style = OniSkin.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                } else if (searchOpen) {
-                    HeaderSearchField(
-                        initialQuery = searchQuery,
-                        onQueryChange = onSearchQueryChange,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (onOpenFullSearch != null) {
-                        HeaderIconButton(Icons.Default.ManageSearch, "Open full search", {
-                            val current = searchQuery
-                            searchOpen = false
-                            onSearchQueryChange("")
-                            onOpenFullSearch(current)
-                        })
-                    }
-                    HeaderIconButton(Icons.Default.Close, "Close search", {
-                        searchOpen = false
-                        onSearchQueryChange("")
-                    })
                 } else {
                     Button(
                         onClick = onPlayAll,
                         enabled = actionsEnabled,
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("header_play_all"),
                         shape = OniSkin.shapes.button,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = OniSkin.colors.primary,
@@ -249,10 +213,9 @@ fun LibraryStickyHeader(
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(OniSkin.spacing.xs))
-                        Text("Play All", style = OniSkin.typography.labelLarge, fontWeight = FontWeight.Bold)
+                        Text("Play All", style = OniSkin.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                     HeaderIconButton(Icons.Default.Shuffle, "Shuffle", onShuffle, enabled = actionsEnabled)
-                    HeaderIconButton(Icons.Default.Search, "Search this list", { searchOpen = true })
                 }
                 HeaderIconButton(Icons.Default.SettingsSuggest, "Library menu", onOpenMenu)
             }
@@ -278,53 +241,6 @@ private fun HeaderIconButton(
     }
 }
 
-/** Inline search field. Keeps local text and pushes it out debounced (300ms, distinct). */
-@Composable
-private fun HeaderSearchField(
-    initialQuery: String,
-    onQueryChange: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var text by rememberSaveable { mutableStateOf(initialQuery) }
-    val focus = remember { FocusRequester() }
-    val keyboard = LocalSoftwareKeyboardController.current
-    var lastSent by remember { mutableStateOf(initialQuery) }
-
-    LaunchedEffect(focus) { focus.requestFocus() }
-    LaunchedEffect(initialQuery) {
-        if (text != initialQuery) {
-            text = initialQuery
-            lastSent = initialQuery
-        }
-    }
-    LaunchedEffect(text) {
-        delay(300)
-        if (text != lastSent) {
-            lastSent = text
-            onQueryChange(text)
-        }
-    }
-
-    TextField(
-        value = text,
-        onValueChange = { text = it },
-        modifier = modifier.heightIn(min = 48.dp).focusRequester(focus),
-        singleLine = true,
-        placeholder = { Text("Search this list", color = Color.White.copy(alpha = 0.6f)) },
-        shape = OniSkin.shapes.full,
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color.White.copy(alpha = 0.18f),
-            unfocusedContainerColor = Color.White.copy(alpha = 0.14f),
-            focusedTextColor = Color.White,
-            unfocusedTextColor = Color.White,
-            cursorColor = Color.White,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent
-        )
-    )
-}
 
 /** Static stats line, e.g. "128 tracks  ·  8 h 12 min". [extra] is appended (e.g. "14 albums"). */
 fun libraryStatsLine(trackCount: Int, totalDurationMs: Long, extra: String? = null): String {

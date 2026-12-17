@@ -59,7 +59,7 @@ fun OniFloatingNavigation(
     shape: Shape = OniSkin.navigation.shape,
     containerColor: Color? = null
 ) {
-    OniSurface(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(
@@ -68,28 +68,86 @@ fun OniFloatingNavigation(
                 bottom = OniSkin.navigation.bottomPadding,
                 top = OniSkin.spacing.xxs
             ),
+        contentAlignment = Alignment.Center
+    ) {
+        OniSurface(
+            modifier = Modifier
+                .widthIn(max = 600.dp)
+                .fillMaxWidth(),
+            variant = surfaceVariant,
+            shape = shape,
+            containerColor = containerColor,
+            elevation = OniSkin.navigation.elevation
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // 64dp remains the baseline. Large-font/wrapped labels may need more
+                    // height; fixed height clipped them. Intrinsics keep all tabs equal.
+                    .heightIn(min = OniSkin.navigation.barHeight)
+                    .height(IntrinsicSize.Min)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                destinations.forEach { destination ->
+                    OniNavigationItem(
+                        destination = destination,
+                        isSelected = destination.id == selectedId,
+                        onClick = { onDestinationSelected(destination.id) },
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Side navigation rail counterpart of [OniFloatingNavigation] for landscape phones,
+ * foldables, and tablets.
+ */
+@Composable
+fun OniNavigationRail(
+    destinations: List<OniNavigationDestination>,
+    selectedId: Int,
+    onDestinationSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    surfaceVariant: OniSurfaceVariant = OniSurfaceVariant.Soft,
+    shape: Shape = OniSkin.navigation.shape,
+    containerColor: Color? = null
+) {
+    OniSurface(
+        modifier = modifier
+            .padding(
+                start = OniSkin.spacing.sm,
+                top = OniSkin.spacing.sm,
+                bottom = OniSkin.spacing.sm,
+                end = OniSkin.spacing.xs
+            )
+            .widthIn(min = 84.dp, max = 96.dp)
+            .fillMaxHeight(),
         variant = surfaceVariant,
         shape = shape,
         containerColor = containerColor,
         elevation = OniSkin.navigation.elevation
     ) {
-        Row(
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                // 64dp remains the baseline. Large-font/wrapped labels may need more
-                // height; fixed height clipped them. Intrinsics keep all tabs equal.
-                .heightIn(min = OniSkin.navigation.barHeight)
-                .height(IntrinsicSize.Min)
+                .fillMaxHeight()
+                .padding(vertical = OniSkin.spacing.md, horizontal = OniSkin.spacing.xxs)
                 .selectableGroup(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.SpaceEvenly,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             destinations.forEach { destination ->
                 OniNavigationItem(
                     destination = destination,
                     isSelected = destination.id == selectedId,
                     onClick = { onDestinationSelected(destination.id) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 64.dp)
                 )
             }
         }
@@ -144,8 +202,7 @@ fun OniNavigationItem(
 
     Column(
         modifier = itemModifier
-            .fillMaxHeight()
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .sizeIn(minWidth = 48.dp, minHeight = 56.dp)
             .selectable(
                 selected = isSelected,
                 interactionSource = interactionSource,

@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +43,8 @@ import com.example.ui.library.model.encodeDashboardSections
 import com.example.ui.library.model.parseDashboardSections
 import com.example.ui.screens.*
 import com.example.ui.theme.OniSkin
+import com.example.ui.theme.adaptiveBrowseColumns
+import com.example.ui.theme.adaptiveMixColumns
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -81,7 +84,6 @@ private fun normalizeEpochMs(value: Long): Long = if (value in 1 until 100_000_0
 @Composable
 fun LibraryDashboardScreen(
     songs: List<SongEntity>,
-    sortedSongs: List<SongEntity>,
     currentSong: SongEntity?,
     isPlaying: Boolean,
     lastPlayedSong: SongEntity?,
@@ -92,11 +94,9 @@ fun LibraryDashboardScreen(
     highRatedSongs: List<SongEntity>,
     neverPlayedSongs: List<SongEntity>,
     counts: DashboardCounts,
-    searchQuery: String,
     isScanning: Boolean,
     showOptionsMenu: () -> Unit,
     onRescan: () -> Unit,
-    onOpenSearch: () -> Unit,
     onSelectCategory: (Int) -> Unit,
     onPlaySong: (SongEntity, List<SongEntity>) -> Unit,
     onShowTrackMenu: (SongEntity) -> Unit,
@@ -129,7 +129,7 @@ fun LibraryDashboardScreen(
     val favoriteIds = remember(favoriteSongs) { favoriteSongs.mapTo(HashSet()) { it.id } }
     val heroSong = currentSong ?: lastPlayedSong
     val resumeEnabled = sections.any { it.section == DashboardSection.RESUME && it.visible }
-    val showHero = searchQuery.isBlank() && songs.isNotEmpty() && heroSong != null && resumeEnabled
+    val showHero = songs.isNotEmpty() && heroSong != null && resumeEnabled
 
     // Report whether the resume card is on screen so the app-level mini-player can stay hidden
     // while it is (they show the same thing).
@@ -177,6 +177,7 @@ fun LibraryDashboardScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding = PaddingValues(bottom = OniSkin.spacing.lg),
             verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.lg)
         ) {
@@ -186,70 +187,83 @@ fun LibraryDashboardScreen(
                     isScanning = isScanning,
                     onRescan = onRescan,
                     onOpenLibraryOptions = showOptionsMenu,
-                    onCustomizeHome = { showCustomize = true }
+                    onCustomizeHome = { showCustomize = true },
+                    modifier = Modifier.widthIn(max = 1040.dp)
                 )
             }
 
-            // 2. Permanent search pill + compact Shuffle / Play All
+            // 2. Direct Play All / Shuffle actions
             item(key = "dashboard_actions") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .widthIn(max = 1040.dp)
                         .padding(horizontal = OniSkin.spacing.screenHorizontal),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
+                    horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm)
                 ) {
-                    DashboardSearchPill(onClick = onOpenSearch, modifier = Modifier.weight(1f))
-                    DashboardActionIcon(
-                        icon = Icons.Default.Shuffle,
-                        label = "Shuffle library",
-                        onClick = shuffleAll,
-                        enabled = songs.isNotEmpty()
-                    )
-                    DashboardActionIcon(
-                        icon = Icons.Default.PlayArrow,
-                        label = "Play all",
+                    Button(
                         onClick = playAll,
-                        emphasized = true,
-                        enabled = songs.isNotEmpty()
-                    )
+                        enabled = songs.isNotEmpty(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("dashboard_play_all"),
+                        shape = OniSkin.shapes.button,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = OniSkin.colors.primary,
+                            contentColor = OniSkin.colors.onPrimary
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(OniSkin.spacing.xs))
+                        Text(
+                            text = "Play All",
+                            style = OniSkin.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = shuffleAll,
+                        enabled = songs.isNotEmpty(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("dashboard_shuffle"),
+                        shape = OniSkin.shapes.button,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = OniSkin.colors.surfaceVariant,
+                            contentColor = OniSkin.colors.textPrimary
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shuffle,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(OniSkin.spacing.xs))
+                        Text(
+                            text = "Shuffle",
+                            style = OniSkin.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
             when {
-                searchQuery.isNotBlank() -> {
-                    item(key = "search_header") {
-                        Text(
-                            text = "Found ${sortedSongs.size} tracks",
-                            modifier = Modifier.padding(horizontal = OniSkin.spacing.screenHorizontal),
-                            style = OniSkin.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = OniSkin.colors.textPrimary
-                        )
-                    }
-                    if (sortedSongs.isEmpty()) {
-                        item(key = "search_no_results") {
-                            LibraryEmptyState(
-                                title = "No matches found",
-                                message = "No tracks found matching \"$searchQuery\"",
-                                icon = Icons.Default.Search
-                            )
-                        }
-                    } else {
-                        items(sortedSongs, key = { "search_${it.id}" }) { song ->
-                            SongRow(
-                                song = song,
-                                isCurrent = song.id == currentSong?.id,
-                                isPlaying = isPlaying,
-                                onClick = { onPlaySong(song, sortedSongs) },
-                                onShowMenu = { onShowTrackMenu(song) }
-                            )
-                        }
-                    }
-                }
-
                 songs.isEmpty() && isScanning -> {
-                    item(key = "dashboard_skeleton") { DashboardSkeleton() }
+                    item(key = "dashboard_skeleton") {
+                        DashboardSkeleton(modifier = Modifier.widthIn(max = 1040.dp))
+                    }
                 }
 
                 songs.isEmpty() -> {
@@ -259,7 +273,8 @@ fun LibraryDashboardScreen(
                             message = "No audio files were found. Scan your local storage to get started.",
                             icon = Icons.Default.LibraryMusic,
                             actionLabel = "Scan Local Storage",
-                            onActionClick = onRescan
+                            onActionClick = onRescan,
+                            modifier = Modifier.widthIn(max = 720.dp)
                         )
                     }
                 }
@@ -294,7 +309,10 @@ fun LibraryDashboardScreen(
                             }
 
                             DashboardSection.BROWSE -> item(key = "browse") {
-                                LibrarySection(title = "Browse") {
+                                LibrarySection(
+                                    title = "Browse",
+                                    modifier = Modifier.widthIn(max = 1040.dp)
+                                ) {
                                     BrowseGrid(
                                         entries = listOf(
                                             BrowseEntry("Songs", songs.size, Icons.Default.MusicNote, CAT_ALL),
@@ -337,6 +355,7 @@ fun LibraryDashboardScreen(
                             DashboardSection.MADE_FOR_YOU -> item(key = "made_for_you") {
                                 LibrarySection(
                                     title = "Made For You",
+                                    modifier = Modifier.widthIn(max = 1040.dp),
                                     trailing = { SectionAction(label = "View all") { onSelectCategory(CAT_SMART) } }
                                 ) {
                                     MadeForYouGrid(
@@ -352,7 +371,10 @@ fun LibraryDashboardScreen(
 
                             DashboardSection.LISTENING_STATS -> if (stats != null) {
                                 item(key = "listening_stats") {
-                                    LibrarySection(title = "Your listening") {
+                                    LibrarySection(
+                                        title = "Your listening",
+                                        modifier = Modifier.widthIn(max = 1040.dp)
+                                    ) {
                                         ListeningStatsRow(
                                             stats = stats,
                                             modifier = Modifier.padding(horizontal = OniSkin.spacing.screenHorizontal)
@@ -467,7 +489,12 @@ private fun ContinueListeningHeroHost(
         fallbackBeatEnergy
     } else 0f
 
-    Column(verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 1040.dp),
+        verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
+    ) {
         ContinueListeningHeroV2(
             song = heroSong,
             isPlaying = isPlaying && active,
@@ -498,11 +525,12 @@ private fun LibraryDashboardHeader(
     isScanning: Boolean,
     onRescan: () -> Unit,
     onOpenLibraryOptions: () -> Unit,
-    onCustomizeHome: () -> Unit
+    onCustomizeHome: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(
                 start = OniSkin.spacing.screenHorizontal,
@@ -574,17 +602,20 @@ private fun LibraryDashboardHeader(
 @Composable
 private fun LibrarySection(
     title: String,
+    modifier: Modifier = Modifier,
     subtitle: String? = null,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 1040.dp)
+                .align(Alignment.CenterHorizontally)
                 .heightIn(min = 40.dp)
                 .padding(horizontal = OniSkin.spacing.screenHorizontal),
             verticalAlignment = Alignment.CenterVertically
@@ -627,21 +658,33 @@ private fun SectionAction(label: String, onClick: () -> Unit) {
     }
 }
 
-/** 3x2 grid: every category visible at once, each with its count. */
+/** Adaptive category grid: 2 columns on narrow phones, 3 on normal, 6 on tablets. */
 @Composable
 private fun BrowseGrid(entries: List<BrowseEntry>, onSelectCategory: (Int) -> Unit) {
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = OniSkin.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
+            .padding(horizontal = OniSkin.spacing.screenHorizontal)
     ) {
-        entries.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
-                row.forEach { entry ->
-                    BrowseTile(entry = entry, onClick = { onSelectCategory(entry.category) }, modifier = Modifier.weight(1f))
+        val cols = adaptiveBrowseColumns(maxWidth)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
+        ) {
+            entries.chunked(cols).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
+                ) {
+                    row.forEach { entry ->
+                        BrowseTile(
+                            entry = entry,
+                            onClick = { onSelectCategory(entry.category) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    repeat(cols - row.size) { Spacer(modifier = Modifier.weight(1f)) }
                 }
-                repeat(3 - row.size) { Spacer(modifier = Modifier.weight(1f)) }
             }
         }
     }
@@ -652,7 +695,7 @@ private fun BrowseTile(entry: BrowseEntry, onClick: () -> Unit, modifier: Modifi
     val countText = String.format("%,d", entry.count)
     OniSurface(
         modifier = modifier
-            .height(92.dp)
+            .heightIn(min = 92.dp)
             .semantics(mergeDescendants = true) { contentDescription = "${entry.title}, $countText" },
         variant = OniSurfaceVariant.Soft,
         shape = OniSkin.shapes.card,
@@ -660,8 +703,8 @@ private fun BrowseTile(entry: BrowseEntry, onClick: () -> Unit, modifier: Modifi
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(OniSkin.spacing.xs),
+                .fillMaxWidth()
+                .padding(horizontal = OniSkin.spacing.xs, vertical = OniSkin.spacing.sm),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -725,6 +768,17 @@ private fun SongCarousel(
     }
 }
 
+private data class MixCardSpec(
+    val title: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val tint: Color,
+    val isEmpty: Boolean,
+    val category: Int,
+    val songs: List<SongEntity>,
+    val shuffle: Boolean
+)
+
 @Composable
 private fun MadeForYouGrid(
     mostPlayed: List<SongEntity>,
@@ -745,55 +799,79 @@ private fun MadeForYouGrid(
         queue.firstOrNull()?.let { onPlaySong(it, queue) }
     }
 
-    Column(
+    val cards = listOf(
+        MixCardSpec(
+            title = "Most Played",
+            subtitle = if (mostPlayed.isEmpty()) "Play some music to fill this" else "${mostPlayed.size} tracks",
+            icon = Icons.Default.Whatshot,
+            tint = pink,
+            isEmpty = mostPlayed.isEmpty(),
+            category = CAT_MOST_PLAYED,
+            songs = mostPlayed,
+            shuffle = false
+        ),
+        MixCardSpec(
+            title = "Favorites",
+            subtitle = if (favorites.isEmpty()) "Heart a song to start" else "${favorites.size} songs",
+            icon = Icons.Default.Favorite,
+            tint = indigo,
+            isEmpty = favorites.isEmpty(),
+            category = CAT_FAVORITES,
+            songs = favorites,
+            shuffle = false
+        ),
+        MixCardSpec(
+            title = "Unheard",
+            subtitle = if (neverPlayed.isEmpty()) "You've heard everything" else "${neverPlayed.size} never played",
+            icon = Icons.Default.AutoAwesome,
+            tint = teal,
+            isEmpty = neverPlayed.isEmpty(),
+            category = CAT_NEVER,
+            songs = neverPlayed,
+            shuffle = true
+        ),
+        MixCardSpec(
+            title = "High Rated",
+            subtitle = if (highRated.isEmpty()) "Rate songs 4+ stars" else "${highRated.size} top rated",
+            icon = Icons.Default.Star,
+            tint = amber,
+            isEmpty = highRated.isEmpty(),
+            category = CAT_HIGH_RATED,
+            songs = highRated,
+            shuffle = false
+        )
+    )
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = OniSkin.spacing.screenHorizontal),
-        verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
+            .padding(horizontal = OniSkin.spacing.screenHorizontal)
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
-            MixCard(
-                title = "Most Played",
-                subtitle = if (mostPlayed.isEmpty()) "Play some music to fill this" else "${mostPlayed.size} tracks",
-                icon = Icons.Default.Whatshot,
-                tint = pink,
-                isEmpty = mostPlayed.isEmpty(),
-                onClick = { onSelectCategory(CAT_MOST_PLAYED) },
-                onPlay = { play(mostPlayed, false) },
-                modifier = Modifier.weight(1f)
-            )
-            MixCard(
-                title = "Favorites",
-                subtitle = if (favorites.isEmpty()) "Heart a song to start" else "${favorites.size} songs",
-                icon = Icons.Default.Favorite,
-                tint = indigo,
-                isEmpty = favorites.isEmpty(),
-                onClick = { onSelectCategory(CAT_FAVORITES) },
-                onPlay = { play(favorites, false) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
-            MixCard(
-                title = "Unheard",
-                subtitle = if (neverPlayed.isEmpty()) "You've heard everything" else "${neverPlayed.size} never played",
-                icon = Icons.Default.AutoAwesome,
-                tint = teal,
-                isEmpty = neverPlayed.isEmpty(),
-                onClick = { onSelectCategory(CAT_NEVER) },
-                onPlay = { play(neverPlayed, true) },
-                modifier = Modifier.weight(1f)
-            )
-            MixCard(
-                title = "High Rated",
-                subtitle = if (highRated.isEmpty()) "Rate songs 4+ stars" else "${highRated.size} top rated",
-                icon = Icons.Default.Star,
-                tint = amber,
-                isEmpty = highRated.isEmpty(),
-                onClick = { onSelectCategory(CAT_HIGH_RATED) },
-                onPlay = { play(highRated, false) },
-                modifier = Modifier.weight(1f)
-            )
+        val cols = adaptiveMixColumns(maxWidth)
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
+        ) {
+            cards.chunked(cols).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
+                ) {
+                    row.forEach { spec ->
+                        MixCard(
+                            title = spec.title,
+                            subtitle = spec.subtitle,
+                            icon = spec.icon,
+                            tint = spec.tint,
+                            isEmpty = spec.isEmpty,
+                            onClick = { onSelectCategory(spec.category) },
+                            onPlay = { play(spec.songs, spec.shuffle) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    repeat(cols - row.size) { Spacer(modifier = Modifier.weight(1f)) }
+                }
+            }
         }
     }
 }
@@ -834,7 +912,7 @@ private fun JumpBackChip(label: String, onClick: () -> Unit, modifier: Modifier 
 
 /** Placeholder layout shown while the first scan runs and the library is still empty. */
 @Composable
-private fun DashboardSkeleton() {
+private fun DashboardSkeleton(modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "dashboard_skeleton")
     val alpha by transition.animateFloat(
         initialValue = 0.15f,
@@ -845,7 +923,7 @@ private fun DashboardSkeleton() {
     val placeholder = OniSkin.colors.outline.copy(alpha = alpha)
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = OniSkin.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.lg)

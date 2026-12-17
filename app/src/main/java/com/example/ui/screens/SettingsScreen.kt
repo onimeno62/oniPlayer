@@ -218,10 +218,16 @@ fun SettingsList(categories: List<SettingCategory>, onCategoryClick: (String) ->
     }
     val grouped = remember(filtered) { filtered.groupBy { it.section } }
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
+            .navigationBarsPadding(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+    LazyColumn(
+        modifier = Modifier
+            .widthIn(max = 840.dp)
+            .fillMaxSize()
             .padding(horizontal = OniSkin.spacing.screenHorizontal),
         verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
         contentPadding = PaddingValues(top = OniSkin.spacing.screenVertical, bottom = 96.dp)
@@ -318,6 +324,7 @@ fun SettingsList(categories: List<SettingCategory>, onCategoryClick: (String) ->
                 }
             }
         }
+    }
     }
 }
 

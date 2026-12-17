@@ -56,59 +56,69 @@ fun AlbumsScreen(
             modifier = modifier.fillMaxSize()
         )
     } else {
-        if (layoutMode == "grid") {
-            val gridState = rememberLazyGridState(
-                initialFirstVisibleItemIndex = gridIndex,
-                initialFirstVisibleItemScrollOffset = gridOffset
-            )
-            LaunchedEffect(gridState) {
-                snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
-                    .distinctUntilChanged()
-                    .collect { (index, offset) -> onGridScroll(index, offset) }
-            }
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                state = gridState,
-                contentPadding = PaddingValues(
-                    start = OniSkin.spacing.screenHorizontal,
-                    end = OniSkin.spacing.screenHorizontal,
-                    top = OniSkin.spacing.sm,
-                    bottom = OniSkin.spacing.lg
-                ),
-                horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.md),
-                verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.md),
-                modifier = modifier.fillMaxSize()
-            ) {                items(albums, key = { it.albumKey }) { album ->
-                    AlbumCard(
-                        album = album,
-                        onClick = { onAlbumClick(album) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+        Box(
+            modifier = modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            if (layoutMode == "grid") {
+                val gridState = rememberLazyGridState(
+                    initialFirstVisibleItemIndex = gridIndex,
+                    initialFirstVisibleItemScrollOffset = gridOffset
+                )
+                LaunchedEffect(gridState) {
+                    snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+                        .distinctUntilChanged()
+                        .collect { (index, offset) -> onGridScroll(index, offset) }
                 }
-            }
-        } else {
-            val listState = rememberLazyListState(
-                initialFirstVisibleItemIndex = listIndex,
-                initialFirstVisibleItemScrollOffset = listOffset
-            )
-            LaunchedEffect(listState) {
-                snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-                    .distinctUntilChanged()
-                    .collect { (index, offset) -> onListScroll(index, offset) }
-            }
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(
-                    horizontal = OniSkin.spacing.screenHorizontal,
-                    vertical = OniSkin.spacing.sm
-                ),
-                verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
-                modifier = modifier.fillMaxSize()
-            ) {                items(albums, key = { it.albumKey }) { album ->
-                    OniSurface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 64.dp)
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 156.dp),
+                    state = gridState,
+                    contentPadding = PaddingValues(
+                        start = OniSkin.spacing.screenHorizontal,
+                        end = OniSkin.spacing.screenHorizontal,
+                        top = OniSkin.spacing.sm,
+                        bottom = OniSkin.spacing.lg
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.md),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 1040.dp)
+                ) {
+                    items(albums, key = { it.albumKey }) { album ->
+                        AlbumCard(
+                            album = album,
+                            onClick = { onAlbumClick(album) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            } else {
+                val listState = rememberLazyListState(
+                    initialFirstVisibleItemIndex = listIndex,
+                    initialFirstVisibleItemScrollOffset = listOffset
+                )
+                LaunchedEffect(listState) {
+                    snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+                        .distinctUntilChanged()
+                        .collect { (index, offset) -> onListScroll(index, offset) }
+                }
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(
+                        horizontal = OniSkin.spacing.screenHorizontal,
+                        vertical = OniSkin.spacing.sm
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 960.dp)
+                ) {
+                    items(albums, key = { it.albumKey }) { album ->
+                        OniSurface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 64.dp)
                             .semantics(mergeDescendants = true) {
                                 role = Role.Button
                                 contentDescription = "${album.title} by ${album.artist}, ${album.songCount} songs"
@@ -168,6 +178,7 @@ fun AlbumsScreen(
                     }
                 }
             }
+        }
         }
     }
 }
