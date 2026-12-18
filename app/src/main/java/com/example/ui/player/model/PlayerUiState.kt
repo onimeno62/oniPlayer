@@ -23,6 +23,7 @@ data class PlayerUiState(
     val queue: List<SongEntity> = emptyList(),
     val floatingLyricsEnabled: Boolean = false,
     val playbackDelayCountdown: Int? = null,
+    val playbackDelayTotalSeconds: Int = 0,
     val sleepTimerMinutesLeft: Int = 0,
     val isSleepTimerRunning: Boolean = false,
     val isFetchingLyrics: Boolean = false,

@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -43,7 +44,7 @@ fun TagSuiteScanTab(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    var fingerprintProvider by remember { mutableStateOf("AudD API") }
+    var fingerprintProvider by rememberSaveable { mutableStateOf("AudD API") }
     var audDApiToken by remember { mutableStateOf("") }
     var isFingerprinting by remember { mutableStateOf(false) }
 
@@ -368,9 +369,9 @@ fun TagSuiteRenameTab(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var selectedPattern by remember { mutableStateOf(RenamePattern.ARTIST_TITLE) }
-    var customPattern by remember { mutableStateOf("%artist% - %title%") }
-    var zeroPadTrack by remember { mutableStateOf(true) }
+    var selectedPattern by rememberSaveable { mutableStateOf(RenamePattern.ARTIST_TITLE) }
+    var customPattern by rememberSaveable { mutableStateOf("%artist% - %title%") }
+    var zeroPadTrack by rememberSaveable { mutableStateOf(true) }
     var isRenaming by remember { mutableStateOf(false) }
 
     val activeFile = remember(currentFilePath) { File(currentFilePath) }

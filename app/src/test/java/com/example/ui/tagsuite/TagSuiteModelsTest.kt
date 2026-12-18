@@ -126,4 +126,36 @@ class TagSuiteModelsTest {
         assertEquals("4:03", formatTrackDuration(243_000L))
         assertEquals("1:01:05", formatTrackDuration(3_665_000L))
     }
+
+    @Test
+    fun `TagDraft tracks and resets rating changes`() {
+        val song = sampleSong().copy(rating = 3)
+        val initial = TagDraft.fromSong(song)
+        assertEquals(3, initial.rating)
+
+        val rated = initial.copy(rating = 5)
+        assertEquals(setOf(TagField.RATING), rated.dirtyFields(initial))
+
+        val reset = rated.resetField(TagField.RATING, initial)
+        assertEquals(3, reset.rating)
+        assertFalse(reset.isDirty(initial))
+    }
+
+    @Test
+    fun `parseTagsFromFilename extracts track, artist, and title from common naming patterns`() {
+        val full = parseTagsFromFilename("/storage/Music/04 - Daft Punk - Instant Crush.flac")
+        assertEquals("4", full.track)
+        assertEquals("Daft Punk", full.artist)
+        assertEquals("Instant Crush", full.title)
+
+        val artistTitle = parseTagsFromFilename("/storage/Music/M83 - Midnight City.mp3")
+        assertNull(artistTitle.track)
+        assertEquals("M83", artistTitle.artist)
+        assertEquals("Midnight City", artistTitle.title)
+
+        val underscoreTitle = parseTagsFromFilename("/storage/Music/02.solar_power.wav")
+        assertEquals("2", underscoreTitle.track)
+        assertNull(underscoreTitle.artist)
+        assertEquals("solar power", underscoreTitle.title)
+    }
 }

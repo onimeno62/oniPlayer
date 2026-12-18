@@ -7,8 +7,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -132,23 +134,33 @@ fun OniNavigationRail(
         containerColor = containerColor,
         elevation = OniSkin.navigation.elevation
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(vertical = OniSkin.spacing.md, horizontal = OniSkin.spacing.xxs)
-                .selectableGroup(),
-            verticalArrangement = Arrangement.SpaceEvenly,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            destinations.forEach { destination ->
-                OniNavigationItem(
-                    destination = destination,
-                    isSelected = destination.id == selectedId,
-                    onClick = { onDestinationSelected(destination.id) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 64.dp)
-                )
+        BoxWithConstraints(modifier = Modifier.fillMaxHeight()) {
+            val tightHeight = maxHeight < 380.dp
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        vertical = if (tightHeight) OniSkin.spacing.xs else OniSkin.spacing.md,
+                        horizontal = OniSkin.spacing.xxs
+                    )
+                    .selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(
+                    if (tightHeight) OniSkin.spacing.xxs else OniSkin.spacing.md,
+                    Alignment.CenterVertically
+                ),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                destinations.forEach { destination ->
+                    OniNavigationItem(
+                        destination = destination,
+                        isSelected = destination.id == selectedId,
+                        onClick = { onDestinationSelected(destination.id) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = if (tightHeight) 52.dp else 64.dp)
+                    )
+                }
             }
         }
     }

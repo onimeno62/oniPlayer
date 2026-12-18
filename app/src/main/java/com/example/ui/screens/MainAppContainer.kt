@@ -48,6 +48,9 @@ fun MainAppContainer(viewModel: MusicPlayerViewModel) {
     val selectedThemeOption by viewModel.selectedThemeOption.collectAsState()
     val customAccentColor by viewModel.customAccentColor.collectAsState()
     val materialYouEnabled by viewModel.materialYouEnabled.collectAsState()
+    val useArtworkAccent by viewModel.useArtworkAccent.collectAsState()
+    val uiFontScale by viewModel.uiFontScale.collectAsState()
+    val playerBottomNav by viewModel.playerBottomNav.collectAsState()
     val glassEffectEnabled by viewModel.glassEffectEnabled.collectAsState()
     val blurStrength by viewModel.blurStrength.collectAsState()
     val cornerRadius by viewModel.cornerRadius.collectAsState()
@@ -108,10 +111,12 @@ fun MainAppContainer(viewModel: MusicPlayerViewModel) {
         currentSong = currentSong,
         customAccentColor = customAccentColor,
         materialYouEnabled = materialYouEnabled,
+        useArtworkAccent = useArtworkAccent,
         glassEffectEnabled = glassEffectEnabled,
         blurStrength = blurStrength,
         cornerRadius = cornerRadius,
         backgroundTransparency = backgroundTransparency,
+        uiFontScale = uiFontScale,
         reduceMotion = reduceMotion
     ) {
         val motion = OniSkin.motion
@@ -136,6 +141,10 @@ fun MainAppContainer(viewModel: MusicPlayerViewModel) {
                     else viewModel.selectTab(destination)
                 }
 
+                val navSurfaceVariant = if (glassEffectEnabled) OniSurfaceVariant.Frosted else OniSurfaceVariant.Soft
+                val navContainerColor = if (glassEffectEnabled) OniSkin.surfaces.frosted.containerColor else OniSkin.surfaces.soft.containerColor
+                val showPhoneBottomNav = !(currentTab == 1 && currentSong != null && !playerBottomNav)
+
                 if (windowInfo.useNavigationRail) {
                     Row(
                         modifier = Modifier
@@ -146,9 +155,9 @@ fun MainAppContainer(viewModel: MusicPlayerViewModel) {
                             destinations = destinations,
                             selectedId = currentTab,
                             onDestinationSelected = onSelectDestination,
-                            surfaceVariant = OniSurfaceVariant.Soft,
+                            surfaceVariant = navSurfaceVariant,
                             shape = OniSkin.navigation.shape,
-                            containerColor = OniSkin.surfaces.soft.containerColor,
+                            containerColor = navContainerColor,
                             modifier = Modifier.windowInsetsPadding(
                                 WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)
                             )
@@ -222,14 +231,20 @@ fun MainAppContainer(viewModel: MusicPlayerViewModel) {
                                         surfaceVariant = if (glassEffectEnabled) OniSurfaceVariant.Frosted else OniSurfaceVariant.Soft
                                     )
                                 }
-                                OniFloatingNavigation(
-                                    destinations = destinations,
-                                    selectedId = currentTab,
-                                    onDestinationSelected = onSelectDestination,
-                                    surfaceVariant = OniSurfaceVariant.Soft,
-                                    shape = OniSkin.navigation.shape,
-                                    containerColor = OniSkin.surfaces.soft.containerColor
-                                )
+                                AnimatedVisibility(
+                                    visible = showPhoneBottomNav,
+                                    enter = if (reduceMotion) EnterTransition.None else expandVertically() + fadeIn(),
+                                    exit = if (reduceMotion) ExitTransition.None else shrinkVertically() + fadeOut()
+                                ) {
+                                    OniFloatingNavigation(
+                                        destinations = destinations,
+                                        selectedId = currentTab,
+                                        onDestinationSelected = onSelectDestination,
+                                        surfaceVariant = navSurfaceVariant,
+                                        shape = OniSkin.navigation.shape,
+                                        containerColor = navContainerColor
+                                    )
+                                }
                             }
                         },
                         containerColor = activeBgColor,

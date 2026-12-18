@@ -38,7 +38,8 @@ data class PlayerSettings(
     val rememberPosition: Boolean = true,
     val loudnessBoostDb: Float = 0f,
     val keepScreenOn: Boolean = false,
-    val startTab: Int = 1
+    val startTab: Int = 1,
+    val showSettingsHelpIcons: Boolean = false
 )
 
 object PlayerSettingsStore {
@@ -52,9 +53,10 @@ object PlayerSettingsStore {
     val LOUDNESS_BOOST_DB = floatPreferencesKey("loudness_boost_db")
     val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
     val START_TAB = intPreferencesKey("start_tab")
+    val SHOW_SETTINGS_HELP_ICONS = booleanPreferencesKey("show_settings_help_icons")
 
     private val floatKeys = listOf(PLAYBACK_SPEED, PLAYBACK_PITCH, LOUDNESS_BOOST_DB)
-    private val booleanKeys = listOf(SKIP_SILENCE, HANDLE_AUDIO_FOCUS, PAUSE_ON_DISCONNECT, REWIND_ON_PREVIOUS, REMEMBER_POSITION, KEEP_SCREEN_ON)
+    private val booleanKeys = listOf(SKIP_SILENCE, HANDLE_AUDIO_FOCUS, PAUSE_ON_DISCONNECT, REWIND_ON_PREVIOUS, REMEMBER_POSITION, KEEP_SCREEN_ON, SHOW_SETTINGS_HELP_ICONS)
     private val intKeys = listOf(START_TAB)
 
     private val writeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -117,6 +119,7 @@ object PlayerSettingsStore {
         rememberPosition = this[REMEMBER_POSITION] ?: true,
         loudnessBoostDb = (this[LOUDNESS_BOOST_DB] ?: 0f).coerceIn(0f, 15f),
         keepScreenOn = this[KEEP_SCREEN_ON] ?: false,
-        startTab = (this[START_TAB] ?: 1).coerceIn(0, 2)
+        startTab = (this[START_TAB] ?: 1).coerceIn(0, 2),
+        showSettingsHelpIcons = this[SHOW_SETTINGS_HELP_ICONS] ?: false
     )
 }

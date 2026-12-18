@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.example.ui.player.components.lyrics
 
 import androidx.compose.animation.AnimatedVisibility
@@ -115,22 +117,24 @@ fun LyricsModeRow(
     modifier: Modifier = Modifier
 ) {
     if (!showModeSelector && statuses.isEmpty()) return
-    Row(
+    FlowRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = OniSkin.spacing.screenHorizontal),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm)
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
     ) {
         if (showModeSelector) {
             LyricsModeSelector(plainSelected = plainSelected, onSelectPlain = onSelectPlain)
         }
-        Row(
-            modifier = Modifier.weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm, Alignment.End),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            statuses.forEach { LyricsStatusLabel(it) }
+        if (statuses.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xxs),
+                modifier = Modifier.align(Alignment.CenterVertically)
+            ) {
+                statuses.forEach { LyricsStatusLabel(it) }
+            }
         }
     }
 }

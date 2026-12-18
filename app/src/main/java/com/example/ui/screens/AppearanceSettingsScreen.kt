@@ -1,73 +1,110 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.button.OniPrimaryButton
 import com.example.ui.components.button.OniSecondaryButton
 import com.example.ui.components.music.OniArtwork
-import com.example.ui.components.surface.OniSurface
-import com.example.ui.components.surface.OniSurfaceVariant
-import com.example.ui.player.LyricLineMode
+import com.example.ui.components.playback.OniPlaybackProgress
+import com.example.ui.player.AudioVisualizerMode
 import com.example.ui.player.SeekBarStyle
 import com.example.ui.theme.OniSkin
 import com.example.ui.viewmodel.MusicPlayerViewModel
 
 /**
  * Complete Appearance settings screen for oniPlayer Default Skin.
- * Features Theme, Active Skin architecture readiness, Accent Color, Surfaces & Effects,
- * Seek Bar customization styles, Canvas player controls, Typography, and Reset Appearance.
+ * Every control is genuinely wired to persisted preferences and reflected live across the app.
  */
 @Composable
 fun AppearanceSettingsScreen(
     viewModel: MusicPlayerViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenPlayer: () -> Unit = { viewModel.selectTab(1) }
 ) {
+    val context = LocalContext.current
     val selectedThemeOption by viewModel.selectedThemeOption.collectAsStateWithLifecycle()
     val materialYouEnabled by viewModel.materialYouEnabled.collectAsStateWithLifecycle()
+    val useArtworkAccent by viewModel.useArtworkAccent.collectAsStateWithLifecycle()
     val customAccentColor by viewModel.customAccentColor.collectAsStateWithLifecycle()
+    val uiFontScale by viewModel.uiFontScale.collectAsStateWithLifecycle()
     val glassEffectEnabled by viewModel.glassEffectEnabled.collectAsStateWithLifecycle()
     val blurStrength by viewModel.blurStrength.collectAsStateWithLifecycle()
     val cornerRadius by viewModel.cornerRadius.collectAsStateWithLifecycle()
     val backgroundTransparency by viewModel.backgroundTransparency.collectAsStateWithLifecycle()
     val nowPlayingEffect by viewModel.nowPlayingEffect.collectAsStateWithLifecycle()
-    val isSystemDark = isSystemInDarkTheme()
-
-    var showResetDialog by remember { mutableStateOf(false) }
-
     val selectedSeekBarStyle by viewModel.playerSeekBarStyle.collectAsStateWithLifecycle()
     val selectedLyricMode by viewModel.playerLyricMode.collectAsStateWithLifecycle()
     val selectedLineCount by viewModel.playerLyricLines.collectAsStateWithLifecycle()
-    val audioAnalyzerEffectOn = viewModel.playerAudioVisualizer.collectAsStateWithLifecycle().value != 0
-    val artworkEffectsOn = viewModel.nowPlayingEffect.collectAsStateWithLifecycle().value != 0
+    val audioVisualizerMode by viewModel.playerAudioVisualizer.collectAsStateWithLifecycle()
     val showPlayerBottomNav by viewModel.playerBottomNav.collectAsStateWithLifecycle()
+    val isSystemDark = isSystemInDarkTheme()
+
+    var showResetDialog by remember { mutableStateOf(false) }
+    var pendingVisualizerMode by remember { mutableStateOf<Int?>(null) }
+
+    val visualizerPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val requested = pendingVisualizerMode
+        pendingVisualizerMode = null
+        if (granted && requested != null) {
+            viewModel.setPlayerAudioVisualizer(requested)
+        }
+    }
+
+    // Interactive seek bar preview state
+    var previewPositionMs by remember { mutableLongStateOf(68_000L) }
+    var previewPlaying by remember { mutableStateOf(true) }
+    val previewDurationMs = 180_000L
+
+    val activeSeekStyle = SeekBarStyle.entries.getOrElse(selectedSeekBarStyle) { SeekBarStyle.SIMPLE }
+    val accentSourceLabel = when {
+        useArtworkAccent -> "Song Artwork"
+        materialYouEnabled -> "Material You"
+        else -> customAccentColor
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
+            .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         SettingsSubscreenHeader(
             title = "Appearance",
-            subtitle = "Custom themes, colors, and visual styling",
+            subtitle = "Custom themes, colors, surfaces, and player styling",
             onBack = onBack,
             backButtonTestTag = "appearance_back_button"
         )
 
         LazyColumn(
             modifier = Modifier
+                .widthIn(max = 840.dp)
                 .fillMaxSize()
                 .padding(horizontal = OniSkin.spacing.screenHorizontal),
             verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.section),
@@ -77,60 +114,126 @@ fun AppearanceSettingsScreen(
             item {
                 SettingSection(
                     title = "Live Token Preview",
-                    description = "Demonstrates active theme, surface, and typography tokens."
+                    description = "Shows your active theme, accent color, surface glass, and corner radius in real time."
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        OniSkin.colors.primary.copy(alpha = 0.14f),
+                                        OniSkin.colors.accentSecondary.copy(alpha = 0.06f),
+                                        OniSkin.colors.background.copy(alpha = 0.0f)
+                                    )
+                                )
+                            )
                             .padding(OniSkin.spacing.md),
                         verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OniArtwork(
-                                artworkUri = null,
-                                contentDescription = "Preview artwork",
-                                shape = OniSkin.artwork.shape,
-                                elevation = OniSkin.artwork.shadowElevation,
-                                modifier = Modifier.size(54.dp)
-                            )
-                            Spacer(modifier = Modifier.width(OniSkin.spacing.sm))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "oniPlayer Default Skin",
-                                    style = OniSkin.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = OniSkin.colors.textPrimary
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(OniSkin.shapes.card)
+                                .background(
+                                    if (glassEffectEnabled) OniSkin.surfaces.frosted.containerColor
+                                    else OniSkin.surfaces.soft.containerColor
                                 )
-                                Text(
-                                    text = "$selectedThemeOption • Accent $customAccentColor",
-                                    style = OniSkin.typography.bodySmall,
-                                    color = OniSkin.colors.textSecondary
+                                .border(
+                                    border = (if (glassEffectEnabled) OniSkin.surfaces.frosted.borderStroke else OniSkin.surfaces.soft.borderStroke)
+                                        ?: androidx.compose.foundation.BorderStroke(1.dp, OniSkin.colors.outline),
+                                    shape = OniSkin.shapes.card
+                                )
+                                .padding(OniSkin.spacing.sm)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OniArtwork(
+                                    artworkUri = null,
+                                    contentDescription = "Preview artwork",
+                                    shape = OniSkin.artwork.shape,
+                                    elevation = OniSkin.artwork.shadowElevation,
+                                    modifier = Modifier.size(54.dp)
+                                )
+                                Spacer(modifier = Modifier.width(OniSkin.spacing.sm))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "oniPlayer Default Skin",
+                                        style = OniSkin.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = OniSkin.colors.textPrimary
+                                    )
+                                    Text(
+                                        text = "$selectedThemeOption • $accentSourceLabel",
+                                        style = OniSkin.typography.bodySmall,
+                                        color = OniSkin.colors.textSecondary
+                                    )
+                                }
+                                OniPrimaryButton(
+                                    text = "Player",
+                                    onClick = onOpenPlayer,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("appearance_open_player_preview")
                                 )
                             }
-                            OniPrimaryButton(
-                                text = "Preview",
-                                onClick = {},
-                                modifier = Modifier.heightIn(min = 40.dp)
-                            )
                         }
                     }
                 }
             }
 
-            // Seek Bar Customization Section
+            // Seek Bar Customization Section with interactive live preview
             item {
                 SettingSection(
                     title = "Player Seek Bar Style",
-                    description = "Choose your playback scrubber aesthetic across all player screens."
+                    description = "Try each animated scrubber style live right here — changes apply immediately on the Player screen."
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = OniSkin.spacing.md, vertical = OniSkin.spacing.sm)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { previewPlaying = !previewPlaying },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(OniSkin.colors.primary.copy(alpha = 0.14f))
+                            ) {
+                                Icon(
+                                    imageVector = if (previewPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (previewPlaying) "Pause preview" else "Animate preview",
+                                    tint = OniSkin.colors.primary
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(OniSkin.spacing.sm))
+                            OniPlaybackProgress(
+                                positionMs = previewPositionMs,
+                                durationMs = previewDurationMs,
+                                onSeek = { previewPositionMs = it },
+                                isPlaying = previewPlaying,
+                                showTimeLabels = false,
+                                style = activeSeekStyle,
+                                beatEnergy = 0.8f,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    SettingDivider()
+
                     val seekStyles = listOf(
-                        SeekBarStyle.SIMPLE to ("Simple Slider" to "Minimal clean slider track"),
-                        SeekBarStyle.WAVY to ("M3 Wavy Waveform" to "Android 13+ animated wavy squiggly pattern"),
-                        SeekBarStyle.DOT_LINE to ("Dotted to Solid" to "Dotted inactive track morphing to solid active progress"),
-                        SeekBarStyle.AUDIO_SPECTRUM to ("Audio Spectrum Bar" to "Real-time 16-band reactive frequency equalizer bar")
+                        SeekBarStyle.SIMPLE to ("Modern Sleek" to "Gradient capsule bar with glowing tactile thumb"),
+                        SeekBarStyle.WAVY to ("Expressive Wave" to "Dual-layer animated sine wave that calms when paused"),
+                        SeekBarStyle.DOT_LINE to ("Rhythm Dots" to "Swelling dot rhythm morphing into a gradient solid bar"),
+                        SeekBarStyle.AUDIO_SPECTRUM to ("Studio Waveform" to "32-bar reactive equalizer waveform with playhead needle"),
+                        SeekBarStyle.GLOW_RAIL to ("Liquid Glow Rail" to "Frosted glass capsule with sweeping specular sheen")
                     )
 
                     seekStyles.forEachIndexed { index, (style, labelDesc) ->
@@ -139,11 +242,21 @@ fun AppearanceSettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 56.dp)
-                                .clickable { viewModel.setPlayerSeekBarStyle(style.ordinal) }
+                                .testTag("seekbar_style_${style.name.lowercase()}")
+                                .clickable(role = Role.RadioButton) {
+                                    viewModel.setPlayerSeekBarStyle(style.ordinal)
+                                }
                                 .padding(horizontal = OniSkin.spacing.md, vertical = OniSkin.spacing.sm),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            RadioButton(selected = isSelected, onClick = { viewModel.setPlayerSeekBarStyle(style.ordinal) })
+                            RadioButton(
+                                selected = isSelected,
+                                onClick = null,
+                                colors = RadioButtonDefaults.colors(
+                                    selectedColor = OniSkin.colors.primary,
+                                    unselectedColor = OniSkin.colors.outline
+                                )
+                            )
                             Spacer(modifier = Modifier.width(OniSkin.spacing.sm))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(labelDesc.first, style = OniSkin.typography.bodyLarge, color = OniSkin.colors.textPrimary)
@@ -165,14 +278,16 @@ fun AppearanceSettingsScreen(
                         title = "Lyric Placement",
                         options = listOf("Underneath Art", "Over Artwork Bottom", "Hidden"),
                         selectedIndex = selectedLyricMode.coerceIn(0, 2),
-                        onSelect = { viewModel.setPlayerLyricMode(it) }
+                        onSelect = { viewModel.setPlayerLyricMode(it) },
+                        testTag = "setting_lyric_mode"
                     )
                     SettingDivider()
                     SettingsChoiceRow(
                         title = "Visible Lyric Lines",
                         options = listOf("1 Line", "2 Lines", "3 Lines"),
                         selectedIndex = (selectedLineCount - 1).coerceIn(0, 2),
-                        onSelect = { viewModel.setPlayerLyricLines(it + 1) }
+                        onSelect = { viewModel.setPlayerLyricLines(it + 1) },
+                        testTag = "setting_lyric_lines"
                     )
                 }
             }
@@ -181,27 +296,39 @@ fun AppearanceSettingsScreen(
             item {
                 SettingSection(
                     title = "Player Visual & Audio Effects",
-                    description = "Real-time beat responsiveness and motion enhancements."
+                    description = "Real-time visualizer modes, artwork motion, and player chrome."
                 ) {
-                    SwitchSettingRow(
-                        title = "Audio Analyzer Pulse",
-                        description = "Glow and amplitude reactive to track rhythm & beat energy.",
-                        checked = audioAnalyzerEffectOn,
-                        onCheckedChange = { viewModel.setPlayerAudioVisualizer(if (it) 1 else 0) }
+                    SettingsChoiceRow(
+                        title = "Audio Visualizer",
+                        description = "Replace player artwork with a live frequency visualizer (requires microphone permission).",
+                        options = AudioVisualizerMode.entries.map { it.label },
+                        selectedIndex = audioVisualizerMode.coerceIn(0, AudioVisualizerMode.entries.lastIndex),
+                        onSelect = { mode ->
+                            if (mode == 0 || ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                viewModel.setPlayerAudioVisualizer(mode)
+                            } else {
+                                pendingVisualizerMode = mode
+                                visualizerPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        testTag = "setting_audio_visualizer_mode"
                     )
                     SettingDivider()
-                    SwitchSettingRow(
-                        title = "Living Artwork Effects",
-                        description = "Smooth Ken Burns pan/zoom and dynamic ambient artwork radiance.",
-                        checked = artworkEffectsOn,
-                        onCheckedChange = { viewModel.setNowPlayingEffect(if (it) 1 else 0) }
+                    SettingsChoiceRow(
+                        title = "Artwork Living Effect",
+                        description = "Choose off, subtle breathing motion, or ambient accent radiance glow.",
+                        options = listOf("Off", "Pulse", "Ambient Glow"),
+                        selectedIndex = nowPlayingEffect.coerceIn(0, 2),
+                        onSelect = { viewModel.setNowPlayingEffect(it) },
+                        testTag = "setting_artwork_effect"
                     )
                     SettingDivider()
                     SwitchSettingRow(
                         title = "Bottom Navigation Bar on Player",
                         description = "Keep bottom nav bar visible while full player is active.",
                         checked = showPlayerBottomNav,
-                        onCheckedChange = { viewModel.setPlayerBottomNav(it) }
+                        onCheckedChange = { viewModel.setPlayerBottomNav(it) },
+                        testTag = "setting_player_bottom_nav"
                     )
                 }
             }
@@ -210,7 +337,7 @@ fun AppearanceSettingsScreen(
             item {
                 SettingSection(
                     title = "Theme Option",
-                    description = "Choose between light, dark, AMOLED, or system appearance.",
+                    description = "Choose between light, dark, pure black AMOLED, or system appearance.",
                     cardModifier = Modifier.testTag("appearance_card_theme")
                 ) {
                     val themeOptions = listOf("Light", "Dark", "AMOLED", "Follow System")
@@ -257,24 +384,35 @@ fun AppearanceSettingsScreen(
             item {
                 SettingSection(
                     title = "Accent Color",
-                    description = "Personalize buttons, sliders, and highlights across oniPlayer.",
+                    description = "Personalize buttons, sliders, and highlights across light, dark, and AMOLED themes.",
                     cardModifier = Modifier.testTag("appearance_card_accent_colors")
                 ) {
                     SwitchSettingRow(
-                        title = "Dynamic Material You",
-                        description = "Extract accent colors from your system wallpaper.",
-                        checked = materialYouEnabled,
-                        onCheckedChange = { viewModel.setMaterialYouEnabled(it) },
-                        testTag = "setting_material_you"
+                        title = "Dynamic Accent from Song",
+                        description = "Automatically tint the app based on the currently playing track.",
+                        checked = useArtworkAccent,
+                        onCheckedChange = { viewModel.setUseArtworkAccent(it) },
+                        testTag = "setting_artwork_accent"
                     )
 
-                    if (!materialYouEnabled) {
+                    if (!useArtworkAccent) {
                         SettingDivider()
-                        AccentColorPickerRow(
-                            selectedHex = customAccentColor,
-                            onColorSelect = { viewModel.setCustomAccentColor(it) },
-                            testTag = "setting_accent_color"
+                        SwitchSettingRow(
+                            title = "Dynamic Material You",
+                            description = "Extract accent colors from your system wallpaper (Android 12+).",
+                            checked = materialYouEnabled,
+                            onCheckedChange = { viewModel.setMaterialYouEnabled(it) },
+                            testTag = "setting_material_you"
                         )
+
+                        if (!materialYouEnabled) {
+                            SettingDivider()
+                            AccentColorPickerRow(
+                                selectedHex = customAccentColor,
+                                onColorSelect = { viewModel.setCustomAccentColor(it) },
+                                testTag = "setting_accent_color"
+                            )
+                        }
                     }
                 }
             }
@@ -283,12 +421,12 @@ fun AppearanceSettingsScreen(
             item {
                 SettingSection(
                     title = "Surfaces & Glass",
-                    description = "Configure translucent glass styling, radius, and transparency.",
+                    description = "Configure frosted glass depth, border sheen, corner radius, and transparency.",
                     cardModifier = Modifier.testTag("appearance_card_visual_effects")
                 ) {
                     SwitchSettingRow(
                         title = "Glass Effect",
-                        description = "Enable frosted glass depth on navigation capsules and floating cards.",
+                        description = "Enable frosted translucent styling on navigation capsules, player card, and surfaces.",
                         checked = glassEffectEnabled,
                         onCheckedChange = { viewModel.setGlassEffectEnabled(it) },
                         testTag = "setting_glass_effect"
@@ -297,7 +435,7 @@ fun AppearanceSettingsScreen(
                     if (glassEffectEnabled) {
                         SettingDivider()
                         SliderSettingRow(
-                            title = "Blur Strength",
+                            title = "Frost Intensity",
                             value = blurStrength,
                             onValueChange = { viewModel.setBlurStrength(it) },
                             valueRange = 0f..50f,
@@ -316,24 +454,36 @@ fun AppearanceSettingsScreen(
                         testTag = "setting_corner_radius"
                     )
 
-                    SettingDivider()
-                    SliderSettingRow(
-                        title = "Background Transparency",
-                        value = backgroundTransparency,
-                        onValueChange = { viewModel.setBackgroundTransparency(it) },
-                        valueRange = 0f..100f,
-                        valueFormatter = { "${it.toInt()}%" },
-                        testTag = "setting_background_transparency"
-                    )
+                    if (glassEffectEnabled) {
+                        SettingDivider()
+                        SliderSettingRow(
+                            title = "Background Transparency",
+                            value = backgroundTransparency,
+                            onValueChange = { viewModel.setBackgroundTransparency(it) },
+                            valueRange = 0f..100f,
+                            valueFormatter = { "${it.toInt()}%" },
+                            testTag = "setting_background_transparency"
+                        )
+                    }
                 }
             }
 
             // Typography Scale
             item {
+                val scaleOptions = listOf(0.90f to "Compact", 1.0f to "Default", 1.10f to "Large", 1.20f to "XL")
+                val selectedScaleIdx = scaleOptions.indices.minByOrNull { kotlin.math.abs(scaleOptions[it].first - uiFontScale) } ?: 1
                 SettingSection(
                     title = "Typography Hierarchy",
-                    description = "Default Skin typography scale adhering to Section 10 tokens."
+                    description = "Scale UI text size cleanly across lists, cards, and headers."
                 ) {
+                    SettingsChoiceRow(
+                        title = "Text Scale",
+                        options = scaleOptions.map { it.second },
+                        selectedIndex = selectedScaleIdx,
+                        onSelect = { viewModel.setUiFontScale(scaleOptions[it].first) },
+                        testTag = "setting_ui_font_scale"
+                    )
+                    SettingDivider()
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -341,17 +491,17 @@ fun AppearanceSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = "Display • 30sp SemiBold",
+                            text = "Display • ${(26f * uiFontScale).toInt()}sp SemiBold",
                             style = OniSkin.typography.displayMedium,
                             color = OniSkin.colors.textPrimary
                         )
                         Text(
-                            text = "Title • 18sp Medium",
+                            text = "Title • ${(18f * uiFontScale).toInt()}sp Medium",
                             style = OniSkin.typography.titleMedium,
                             color = OniSkin.colors.primary
                         )
                         Text(
-                            text = "Body • 14sp Regular proportional scale",
+                            text = "Body • ${(14f * uiFontScale).toInt()}sp Regular proportional scale",
                             style = OniSkin.typography.bodyMedium,
                             color = OniSkin.colors.textSecondary
                         )
@@ -363,7 +513,7 @@ fun AppearanceSettingsScreen(
             item {
                 SettingSection(
                     title = "Reset Appearance",
-                    description = "Revert all skin and appearance settings back to factory defaults."
+                    description = "Revert all theme, color, seek bar, visualizer, surface, and text scale settings to defaults."
                 ) {
                     Box(modifier = Modifier.padding(OniSkin.spacing.md)) {
                         OniSecondaryButton(
@@ -381,7 +531,7 @@ fun AppearanceSettingsScreen(
         AlertDialog(
             onDismissRequest = { showResetDialog = false },
             title = { Text("Reset Appearance?", style = OniSkin.typography.titleMedium, fontWeight = FontWeight.Bold) },
-            text = { Text("This will reset your theme, accent colors, surface effects, and motion preferences back to default. Your music library and playback history will not be affected.", style = OniSkin.typography.bodyMedium) },
+            text = { Text("This will reset your theme, accent colors, seek bar style, visualizer, artwork effects, surfaces, and text scale back to default. Your music library and playback history will not be affected.", style = OniSkin.typography.bodyMedium) },
             confirmButton = {
                 TextButton(
                     onClick = {

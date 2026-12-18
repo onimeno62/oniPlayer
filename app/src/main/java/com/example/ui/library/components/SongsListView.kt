@@ -90,36 +90,46 @@ fun SongsListView(
         else -> null
     }
 
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp)
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .widthIn(max = 960.dp)
+                .fillMaxWidth()
         ) {
-            items(songs, key = { it.id }) { song ->
-                SwipeableSongRow(
-                    song = song,
-                    isCurrent = song.id == currentSong?.id,
-                    isPlaying = isPlaying,
-                    onClick = { viewModel.playSong(song, songs) },
-                    onShowMenu = { onShowTrackMenu(song) },
-                    onPlayNext = {
-                        viewModel.playNext(song)
-                        Toast.makeText(context, "Playing next: ${song.displayTitle}", Toast.LENGTH_SHORT).show()
-                    },
-                    onAddToQueue = {
-                        viewModel.addToQueue(song)
-                        Toast.makeText(context, "Added to queue: ${song.displayTitle}", Toast.LENGTH_SHORT).show()
-                    }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp)
+            ) {
+                items(songs, key = { it.id }) { song ->
+                    SwipeableSongRow(
+                        song = song,
+                        isCurrent = song.id == currentSong?.id,
+                        isPlaying = isPlaying,
+                        onClick = { viewModel.playSong(song, songs) },
+                        onShowMenu = { onShowTrackMenu(song) },
+                        onPlayNext = {
+                            viewModel.playNext(song)
+                            Toast.makeText(context, "Playing next: ${song.displayTitle}", Toast.LENGTH_SHORT).show()
+                        },
+                        onAddToQueue = {
+                            viewModel.addToQueue(song)
+                            Toast.makeText(context, "Added to queue: ${song.displayTitle}", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
+            }
+            if (letterSource != null) {
+                LibraryFastScroller(
+                    listState = listState,
+                    itemCount = songs.size,
+                    letterAt = { i -> songs.getOrNull(i)?.let(letterSource).toBucketLetter() }
                 )
             }
-        }
-        if (letterSource != null) {
-            LibraryFastScroller(
-                listState = listState,
-                itemCount = songs.size,
-                letterAt = { i -> songs.getOrNull(i)?.let(letterSource).toBucketLetter() }
-            )
         }
     }
 }

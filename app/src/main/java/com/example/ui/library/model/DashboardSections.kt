@@ -2,7 +2,7 @@ package com.example.ui.library.model
 
 /**
  * Reorderable / hideable sections of the Library dashboard.
- * The header, search pill and Play All / Shuffle actions are fixed and not part of this list.
+ * The header and Play All / Shuffle actions are fixed and not part of this list.
  */
 enum class DashboardSection(val id: String, val label: String) {
     RESUME("resume", "Continue listening"),

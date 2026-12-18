@@ -10,7 +10,6 @@ sealed interface LibraryDestination {
     data class GenreDetails(val genre: String) : LibraryDestination
     data class PlaylistDetails(val playlistId: String) : LibraryDestination
     data class SmartPlaylistDetails(val type: String) : LibraryDestination
-    data object Search : LibraryDestination
     data object Statistics : LibraryDestination
     data object Queue : LibraryDestination
 }

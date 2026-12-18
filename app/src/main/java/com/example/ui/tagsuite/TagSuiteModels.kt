@@ -1,5 +1,10 @@
 package com.example.ui.tagsuite
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
 import com.example.data.entity.SongEntity
 import com.example.ui.screens.TagSearchResult
 import java.io.File
@@ -24,7 +29,8 @@ enum class TagField(val label: String) {
     BPM("BPM"),
     COMPOSER("Composer"),
     COMMENT("Comment"),
-    COVER_ART("Cover Art")
+    COVER_ART("Cover Art"),
+    RATING("Rating")
 }
 
 data class TagDraft(
@@ -39,7 +45,8 @@ data class TagDraft(
     val year: String,
     val comment: String,
     val bpm: String,
-    val albumArtUri: String?
+    val albumArtUri: String?,
+    val rating: Int = 0
 ) {
     fun dirtyFields(initial: TagDraft): Set<TagField> = buildSet {
         if (title != initial.title) add(TagField.TITLE)
@@ -54,6 +61,7 @@ data class TagDraft(
         if (composer != initial.composer) add(TagField.COMPOSER)
         if (comment != initial.comment) add(TagField.COMMENT)
         if (albumArtUri != initial.albumArtUri) add(TagField.COVER_ART)
+        if (rating != initial.rating) add(TagField.RATING)
     }
 
     fun isDirty(initial: TagDraft): Boolean = this != initial
@@ -71,6 +79,7 @@ data class TagDraft(
         TagField.COMPOSER -> copy(composer = initial.composer)
         TagField.COMMENT -> copy(comment = initial.comment)
         TagField.COVER_ART -> copy(albumArtUri = initial.albumArtUri)
+        TagField.RATING -> copy(rating = initial.rating)
     }
 
     fun applyOnlineResult(
@@ -113,9 +122,118 @@ data class TagDraft(
             year = song.displayYear,
             comment = song.displayComment,
             bpm = song.displayBpm,
-            albumArtUri = song.albumArtUri
+            albumArtUri = song.albumArtUri,
+            rating = song.rating.coerceIn(0, 5)
         )
     }
+}
+
+val TagDraftSaver: Saver<TagDraft, Any> = listSaver(
+    save = { d ->
+        listOf(
+            d.title,
+            d.artist,
+            d.album,
+            d.albumArtist,
+            d.genre,
+            d.composer,
+            d.disc,
+            d.track,
+            d.year,
+            d.comment,
+            d.bpm,
+            d.albumArtUri,
+            d.rating
+        )
+    },
+    restore = { items ->
+        TagDraft(
+            title = items[0] as String,
+            artist = items[1] as String,
+            album = items[2] as String,
+            albumArtist = items[3] as String,
+            genre = items[4] as String,
+            composer = items[5] as String,
+            disc = items[6] as String,
+            track = items[7] as String,
+            year = items[8] as String,
+            comment = items[9] as String,
+            bpm = items[10] as String,
+            albumArtUri = items[11] as String?,
+            rating = (items.getOrNull(12) as? Int) ?: 0
+        )
+    }
+)
+
+data class ParsedFilenameTags(
+    val track: String? = null,
+    val artist: String? = null,
+    val title: String
+)
+
+fun parseTagsFromFilename(filePath: String): ParsedFilenameTags {
+    val rawStem = File(filePath).nameWithoutExtension.trim()
+    if (rawStem.isBlank()) return ParsedFilenameTags(title = "")
+
+    var working = if (!rawStem.contains(' ') && rawStem.contains('_')) {
+        rawStem.replace('_', ' ')
+    } else {
+        rawStem
+    }.replace(Regex("\\s+"), " ").trim()
+
+    var track: String? = null
+    val leadingTrackMatch = Regex("^(\\d{1,3})\\s*(?:[._-]+|\\))\\s*(.+)$").find(working)
+    if (leadingTrackMatch != null) {
+        val parsedTrack = leadingTrackMatch.groupValues[1].toIntOrNull()
+        val remainder = leadingTrackMatch.groupValues[2].trim()
+        if (parsedTrack != null && remainder.isNotEmpty()) {
+            track = parsedTrack.toString()
+            working = remainder
+        }
+    }
+
+    val dashParts = working.split(Regex("\\s+[\\-–—]\\s+"), limit = 2)
+    return if (dashParts.size == 2 && dashParts[0].isNotBlank() && dashParts[1].isNotBlank()) {
+        ParsedFilenameTags(
+            track = track,
+            artist = dashParts[0].trim(),
+            title = dashParts[1].trim()
+        )
+    } else {
+        ParsedFilenameTags(
+            track = track,
+            artist = null,
+            title = working
+        )
+    }
+}
+
+fun persistPickedArtworkToAppStorage(context: Context, uri: Uri, songId: String): String {
+    val safeSongKey = songId.replace(Regex("[^A-Za-z0-9_-]"), "_").ifBlank { "track" }
+    runCatching {
+        val artDir = File(context.filesDir, "custom_art").apply { mkdirs() }
+        artDir.listFiles()?.forEach { existing ->
+            if (existing.name.startsWith("${safeSongKey}_")) {
+                existing.delete()
+            }
+        }
+        val destFile = File(artDir, "${safeSongKey}_${System.currentTimeMillis()}.jpg")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            destFile.outputStream().use { output ->
+                input.copyTo(output)
+            }
+        }
+        if (destFile.exists() && destFile.length() > 0L) {
+            return Uri.fromFile(destFile).toString()
+        }
+    }
+    runCatching {
+        context.contentResolver.takePersistableUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+    }
+    return uri.toString()
 }
 
 data class TagFieldDiff(

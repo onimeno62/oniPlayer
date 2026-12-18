@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.example.ui.tagsuite
 
 import android.widget.Toast
@@ -170,6 +172,40 @@ fun TagSuiteLookupTab(
                                 keyboardActions = KeyboardActions(onSearch = { runSearch() }),
                                 shape = OniSkin.shapes.button,
                                 modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs),
+                            verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xxs)
+                        ) {
+                            AssistChip(
+                                onClick = {
+                                    onSearchTitleChange(draft.title)
+                                    onSearchArtistChange(draft.artist)
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text("Sync from Draft") },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("tag_suite_lookup_sync")
+                            )
+                            AssistChip(
+                                onClick = {
+                                    val prevTitle = searchTitle
+                                    onSearchTitleChange(searchArtist)
+                                    onSearchArtistChange(prevTitle)
+                                },
+                                leadingIcon = {
+                                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text("Swap Title ↔ Artist") },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("tag_suite_lookup_swap")
                             )
                         }
 
@@ -406,15 +442,15 @@ fun TagSuiteLookupTab(
                                         }
                                     }
 
-                                    Row(
+                                    FlowRow(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
+                                        horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs),
+                                        verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
                                     ) {
                                         OutlinedButton(
                                             onClick = { onApplyResult(result, true, false, false) },
                                             shape = OniSkin.shapes.button,
                                             modifier = Modifier
-                                                .weight(1f)
                                                 .heightIn(min = 48.dp)
                                                 .testTag("tag_suite_apply_text")
                                         ) {
@@ -426,7 +462,6 @@ fun TagSuiteLookupTab(
                                                 onClick = { onApplyResult(result, false, true, false) },
                                                 shape = OniSkin.shapes.button,
                                                 modifier = Modifier
-                                                    .weight(1f)
                                                     .heightIn(min = 48.dp)
                                                     .testTag("tag_suite_apply_cover")
                                             ) {

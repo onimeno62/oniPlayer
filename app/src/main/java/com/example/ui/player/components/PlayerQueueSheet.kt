@@ -76,20 +76,21 @@ fun PlayerQueueSheet(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(OniSkin.colors.background.copy(alpha = 0.5f))
                 .clickable(onClick = onDismiss),
             contentAlignment = Alignment.BottomCenter
         ) {
+            val heightFraction = if (maxHeight < 480.dp) 0.90f else 0.75f
             OniSurface(
                 variant = OniSurfaceVariant.Elevated,
                 shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = 600.dp)
-                    .fillMaxHeight(0.75f)
+                    .fillMaxHeight(heightFraction)
                     .clickable(enabled = false) {}
                     .testTag("player_queue_sheet")
             ) {
@@ -118,7 +119,10 @@ fun PlayerQueueSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                                 contentDescription = null,
@@ -130,7 +134,9 @@ fun PlayerQueueSheet(
                                 text = "Playing Queue",
                                 style = OniSkin.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = OniSkin.colors.textPrimary
+                                color = OniSkin.colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
@@ -141,7 +147,8 @@ fun PlayerQueueSheet(
                         }
 
                         IconButton(
-                            onClick = onDismiss
+                            onClick = onDismiss,
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Close,

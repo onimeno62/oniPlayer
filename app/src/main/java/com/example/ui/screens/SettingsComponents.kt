@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
@@ -36,12 +38,16 @@ import com.example.ui.theme.OniSkin
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
+val LocalShowSettingsHelpIcons = compositionLocalOf { false }
+
 @Composable
 fun SettingsInfoButton(
     title: String,
     description: String,
     modifier: Modifier = Modifier
 ) {
+    if (!LocalShowSettingsHelpIcons.current) return
+
     var showInfo by rememberSaveable(title, description) { mutableStateOf(false) }
 
     IconButton(
@@ -85,15 +91,20 @@ fun SettingsSubscreenHeader(
     modifier: Modifier = Modifier,
     subtitle: String? = null
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(
-                horizontal = OniSkin.spacing.screenHorizontal,
-                vertical = OniSkin.spacing.sm
-            ),
-        verticalAlignment = Alignment.CenterVertically
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
     ) {
+        Row(
+            modifier = Modifier
+                .widthIn(max = 840.dp)
+                .fillMaxWidth()
+                .padding(
+                    horizontal = OniSkin.spacing.screenHorizontal,
+                    vertical = OniSkin.spacing.sm
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
         IconButton(
             onClick = onBack,
             modifier = Modifier
@@ -125,6 +136,7 @@ fun SettingsSubscreenHeader(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
         }
     }
 }
@@ -481,9 +493,10 @@ fun DurationPickerSettingRow(
             60 to "1m",
             120 to "2m"
         )
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xxs)
+            horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xxs)
         ) {
             presets.forEach { (secs, label) ->
                 val isSelected = totalSeconds == secs
@@ -493,8 +506,7 @@ fun DurationPickerSettingRow(
                         Text(
                             text = label,
                             style = OniSkin.typography.caption,
-                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                            modifier = Modifier.align(Alignment.CenterVertically)
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                         )
                     },
                     colors = SuggestionChipDefaults.suggestionChipColors(
@@ -506,7 +518,7 @@ fun DurationPickerSettingRow(
                         enabled = true
                     ),
                     shape = OniSkin.shapes.chip,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.heightIn(min = 48.dp)
                 )
             }
         }

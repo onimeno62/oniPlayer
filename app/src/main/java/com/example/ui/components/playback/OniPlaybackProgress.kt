@@ -1,11 +1,6 @@
 package com.example.ui.components.playback
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -17,6 +12,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.player.AudioSpectrumSeekBar
 import com.example.ui.player.DotLineSeekBar
+import com.example.ui.player.GlowRailSeekBar
+import com.example.ui.player.ModernSleekSeekBar
 import com.example.ui.player.SeekBarStyle
 import com.example.ui.player.WavySeekBar
 import com.example.ui.theme.OniSkin
@@ -24,12 +21,10 @@ import java.util.Locale
 
 /**
  * Reusable playback progress component.
- * Features a thin, elegant track with a generous touch target for accurate scrubbing.
+ * Features modern stylized scrubbers with generous 48.dp touch targets and zero rubber-banding.
  * Consumes [OniSkin.colors], [OniSkin.typography], and [OniSkin.spacing] tokens.
- * Pure presentation: receives position and duration, emits [onSeek].
- * Supports configurable styles: Simple Slider, M3 Wavy, Dot Line, and Audio Spectrum.
+ * Supports: SIMPLE (Modern Sleek), WAVY, DOT_LINE, AUDIO_SPECTRUM, and GLOW_RAIL.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OniPlaybackProgress(
     positionMs: Long,
@@ -38,16 +33,15 @@ fun OniPlaybackProgress(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     showTimeLabels: Boolean = true,
+    isPlaying: Boolean = true,
     activeTrackColor: Color = OniSkin.colors.primary,
-    inactiveTrackColor: Color = OniSkin.colors.outline.copy(alpha = 0.3f),
-    thumbColor: Color = OniSkin.colors.primary,
+    secondaryTrackColor: Color = OniSkin.colors.accentSecondary,
+    inactiveTrackColor: Color = OniSkin.colors.outline.copy(alpha = 0.35f),
+    thumbColor: Color = Color.White,
     style: SeekBarStyle = SeekBarStyle.SIMPLE,
     beatEnergy: Float = 0.5f
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isDragging by interactionSource.collectIsDraggedAsState()
-
-    // Local scrub position while dragging to prevent stream rubber-banding
+    var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
 
     val safeDuration = if (durationMs > 0) durationMs else 1L
@@ -60,6 +54,16 @@ fun OniPlaybackProgress(
         positionMs
     }
 
+    val seekEnabled = enabled && durationMs > 0
+    val onFractionSeek: (Float) -> Unit = { fraction ->
+        val targetMs = (fraction * safeDuration).toLong().coerceIn(0L, durationMs)
+        onSeek(targetMs)
+    }
+    val onDraggingChange: (Boolean, Float) -> Unit = { dragging, fraction ->
+        isDragging = dragging
+        dragProgress = fraction
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -67,67 +71,76 @@ fun OniPlaybackProgress(
                 contentDescription = "Playback progress: ${formatTime(displayedPositionMs)} of ${formatTime(durationMs)}"
             }
     ) {
+        val barModifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+
         when (style) {
             SeekBarStyle.WAVY -> {
                 WavySeekBar(
                     progress = displayFraction,
-                    onProgressChange = { fraction ->
-                        val targetMs = (fraction * safeDuration).toLong().coerceIn(0L, durationMs)
-                        onSeek(targetMs)
-                    },
+                    onProgressChange = onFractionSeek,
+                    enabled = seekEnabled,
+                    isPlaying = isPlaying,
                     activeColor = activeTrackColor,
+                    secondaryColor = secondaryTrackColor,
                     inactiveColor = inactiveTrackColor,
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    onDraggingChange = onDraggingChange,
+                    modifier = barModifier
                 )
             }
             SeekBarStyle.DOT_LINE -> {
                 DotLineSeekBar(
                     progress = displayFraction,
-                    onProgressChange = { fraction ->
-                        val targetMs = (fraction * safeDuration).toLong().coerceIn(0L, durationMs)
-                        onSeek(targetMs)
-                    },
+                    onProgressChange = onFractionSeek,
+                    enabled = seekEnabled,
+                    isPlaying = isPlaying,
                     activeColor = activeTrackColor,
+                    secondaryColor = secondaryTrackColor,
                     inactiveColor = inactiveTrackColor,
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    onDraggingChange = onDraggingChange,
+                    modifier = barModifier
                 )
             }
             SeekBarStyle.AUDIO_SPECTRUM -> {
                 AudioSpectrumSeekBar(
                     progress = displayFraction,
-                    onProgressChange = { fraction ->
-                        val targetMs = (fraction * safeDuration).toLong().coerceIn(0L, durationMs)
-                        onSeek(targetMs)
-                    },
+                    onProgressChange = onFractionSeek,
                     beatEnergy = beatEnergy,
+                    enabled = seekEnabled,
+                    isPlaying = isPlaying,
                     activeColor = activeTrackColor,
+                    secondaryColor = secondaryTrackColor,
                     inactiveColor = inactiveTrackColor,
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    onDraggingChange = onDraggingChange,
+                    modifier = barModifier
+                )
+            }
+            SeekBarStyle.GLOW_RAIL -> {
+                GlowRailSeekBar(
+                    progress = displayFraction,
+                    onProgressChange = onFractionSeek,
+                    enabled = seekEnabled,
+                    isPlaying = isPlaying,
+                    activeColor = activeTrackColor,
+                    secondaryColor = secondaryTrackColor,
+                    inactiveColor = inactiveTrackColor,
+                    onDraggingChange = onDraggingChange,
+                    modifier = barModifier
                 )
             }
             SeekBarStyle.SIMPLE -> {
-                Slider(
-                    value = displayFraction,
-                    onValueChange = { fraction ->
-                        dragProgress = fraction
-                    },
-                    onValueChangeFinished = {
-                        val targetMs = (dragProgress * safeDuration).toLong().coerceIn(0L, durationMs)
-                        onSeek(targetMs)
-                    },
-                    enabled = enabled && durationMs > 0,
-                    interactionSource = interactionSource,
-                    colors = SliderDefaults.colors(
-                        thumbColor = thumbColor,
-                        activeTrackColor = activeTrackColor,
-                        inactiveTrackColor = inactiveTrackColor,
-                        disabledThumbColor = OniSkin.colors.disabled,
-                        disabledActiveTrackColor = OniSkin.colors.disabled.copy(alpha = 0.5f),
-                        disabledInactiveTrackColor = OniSkin.colors.disabled.copy(alpha = 0.2f)
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
+                ModernSleekSeekBar(
+                    progress = displayFraction,
+                    onProgressChange = onFractionSeek,
+                    enabled = seekEnabled,
+                    isPlaying = isPlaying,
+                    activeColor = activeTrackColor,
+                    secondaryColor = secondaryTrackColor,
+                    inactiveColor = inactiveTrackColor,
+                    thumbColor = thumbColor,
+                    onDraggingChange = onDraggingChange,
+                    modifier = barModifier
                 )
             }
         }
@@ -144,7 +157,7 @@ fun OniPlaybackProgress(
                     style = OniSkin.typography.caption,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
-                    color = OniSkin.colors.textSecondary
+                    color = if (isDragging) OniSkin.colors.primary else OniSkin.colors.textSecondary
                 )
                 Text(
                     text = formatTime(durationMs),

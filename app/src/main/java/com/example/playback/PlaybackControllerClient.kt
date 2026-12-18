@@ -132,7 +132,7 @@ class PlaybackControllerClient(context: Context) {
                             )
                             val beatEnergy = args.getFloat("beat_energy", _state.value.beatEnergy)
                             val countdown = args.getInt("auto_next_countdown", -1)
-                                .let { if (it == -1) null else it }
+                                .let { if (it <= 0) null else it }
                             val currentId = args.getString("current_song_id")
                             val queueIds = args.getStringArrayList("queue_ids") ?: emptyList<String>()
                             val audioSessionId = args.getInt("audio_session_id", _state.value.audioSessionId)
@@ -336,7 +336,15 @@ class PlaybackControllerClient(context: Context) {
 
     fun pause() = withController { it.pause() }
     fun resume() = withController { it.play() }
-    fun togglePlayPause() = withController { if (it.isPlaying) it.pause() else it.play() }
+    fun togglePlayPause() {
+        if (_state.value.autoNextCountdownSeconds != null) {
+            _state.value = _state.value.copy(autoNextCountdownSeconds = null, isPlaying = false)
+            cancelPendingNext()
+            pause()
+            return
+        }
+        withController { if (it.isPlaying) it.pause() else it.play() }
+    }
     fun seekTo(ms: Long) = withController { it.seekTo(ms.coerceAtLeast(0)) }
 
     fun next() = command(PlaybackController.NEXT)

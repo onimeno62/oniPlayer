@@ -50,7 +50,8 @@ fun SettingsPage(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
+            .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         SettingsSubscreenHeader(
             title = title,
@@ -60,6 +61,7 @@ fun SettingsPage(
         )
         LazyColumn(
             modifier = Modifier
+                .widthIn(max = 840.dp)
                 .fillMaxSize()
                 .padding(horizontal = OniSkin.spacing.screenHorizontal),
             verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.section),

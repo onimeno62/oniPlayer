@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -22,6 +23,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
+import com.example.data.preferences.PlayerSettingsStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.surface.OniSurface
 import com.example.ui.components.surface.OniSurfaceVariant
@@ -122,7 +125,7 @@ fun SettingsScreen(viewModel: MusicPlayerViewModel) {
             SettingCategory("backup", "Backup & Reset", "Export, restore or reset settings", Icons.Default.SettingsBackupRestore, "System", SettingsTints.Amber,
                 listOf("backup", "restore", "export", "import", "reset", "playlists")),
             SettingCategory("interaction", "Interaction & Accessibility", interactionValue, Icons.Default.TouchApp, "System", SettingsTints.Cyan,
-                listOf("motion", "animation", "gestures", "start screen", "keep screen on", "accessibility")),
+                listOf("motion", "animation", "gestures", "start screen", "keep screen on", "accessibility", "help icons", "info icons", "tips")),
             SettingCategory("about", "About", "Version, battery, notifications, licenses", Icons.Default.Info, "About", SettingsTints.Slate,
                 listOf("version", "github", "battery", "notification", "license", "source", "bug")),
             SettingCategory("help", "Help & FAQ", "Fixes for common problems", Icons.AutoMirrored.Filled.Help, "About", SettingsTints.Red,
@@ -143,44 +146,61 @@ fun SettingsScreen(viewModel: MusicPlayerViewModel) {
     val motion = OniSkin.motion
     val localReduceMotion = LocalReduceMotion.current
 
-    AnimatedContent(
-        targetState = activeSubScreen,
-        transitionSpec = {
-            if (localReduceMotion) {
-                EnterTransition.None togetherWith ExitTransition.None
-            } else {
-                val sign = if (layoutDirection == LayoutDirection.Ltr) 1 else -1
-                if (targetState != null) {
-                    (slideInHorizontally(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)) { it * sign } + fadeIn(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing))) togetherWith
-                        (slideOutHorizontally(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)) { -it * sign } + fadeOut(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)))
+    val context = LocalContext.current.applicationContext
+    val showHelpIcons = playerSettings.showSettingsHelpIcons
+    val toggleHelpIcons: () -> Unit = {
+        PlayerSettingsStore.update(context, PlayerSettingsStore.SHOW_SETTINGS_HELP_ICONS, !showHelpIcons)
+    }
+
+    CompositionLocalProvider(LocalShowSettingsHelpIcons provides showHelpIcons) {
+        AnimatedContent(
+            targetState = activeSubScreen,
+            transitionSpec = {
+                if (localReduceMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
                 } else {
-                    (slideInHorizontally(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)) { -it * sign } + fadeIn(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing))) togetherWith
-                        (slideOutHorizontally(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)) { it * sign } + fadeOut(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)))
+                    val sign = if (layoutDirection == LayoutDirection.Ltr) 1 else -1
+                    if (targetState != null) {
+                        (slideInHorizontally(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)) { it * sign } + fadeIn(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing))) togetherWith
+                            (slideOutHorizontally(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)) { -it * sign } + fadeOut(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)))
+                    } else {
+                        (slideInHorizontally(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)) { -it * sign } + fadeIn(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing))) togetherWith
+                            (slideOutHorizontally(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)) { it * sign } + fadeOut(tween(motion.screenTransitionDurationMs, easing = motion.standardEasing)))
+                    }
                 }
-            }
-        },
-        label = "Settings Navigation"
-    ) { subScreen ->
-        val back: () -> Unit = closeSubScreen
-        if (subScreen == null) {
-            SettingsList(categories) { activeSubScreen = it }
-        } else {
-            when (subScreen) {
-                "appearance" -> AppearanceSettingsScreen(viewModel, onBack = back)
-                "widgets" -> WidgetsSettingsScreen(onBack = back)
-                "library_metadata" -> LibraryMetadataSettingsScreen(viewModel, onBack = back)
-                "playback" -> PlaybackSettingsScreen(viewModel, onBack = back)
-                "lyrics" -> LyricsSettingsScreen(viewModel, onBack = back)
-                "audio_eq" -> AudioEqualizerSettingsScreen(viewModel, onBack = back)
-                "storage" -> StorageSettingsScreen(viewModel, onBack = back)
-                "backup" -> BackupSettingsScreen(viewModel, onBack = back)
-                "interaction" -> InteractionSettingsScreen(viewModel, onBack = back)
-                "about" -> AboutSettingsScreen(onBack = back)
-                "help" -> HelpSettingsScreen(onBack = back)
-                else -> SettingsDetailPlaceholder(
-                    category = categories.find { it.id == subScreen } ?: SettingCategory("unknown", "Settings", "", Icons.Default.Settings, "General"),
-                    onBack = back
+            },
+            label = "Settings Navigation"
+        ) { subScreen ->
+            val back: () -> Unit = closeSubScreen
+            if (subScreen == null) {
+                SettingsList(
+                    categories = categories,
+                    showHelpIcons = showHelpIcons,
+                    onToggleHelpIcons = toggleHelpIcons,
+                    onCategoryClick = { activeSubScreen = it }
                 )
+            } else {
+                when (subScreen) {
+                    "appearance" -> AppearanceSettingsScreen(
+                        viewModel = viewModel,
+                        onBack = back,
+                        onOpenPlayer = { viewModel.selectTab(1) }
+                    )
+                    "widgets" -> WidgetsSettingsScreen(onBack = back)
+                    "library_metadata" -> LibraryMetadataSettingsScreen(viewModel, onBack = back)
+                    "playback" -> PlaybackSettingsScreen(viewModel, onBack = back)
+                    "lyrics" -> LyricsSettingsScreen(viewModel, onBack = back)
+                    "audio_eq" -> AudioEqualizerSettingsScreen(viewModel, onBack = back)
+                    "storage" -> StorageSettingsScreen(viewModel, onBack = back)
+                    "backup" -> BackupSettingsScreen(viewModel, onBack = back)
+                    "interaction" -> InteractionSettingsScreen(viewModel, onBack = back)
+                    "about" -> AboutSettingsScreen(onBack = back)
+                    "help" -> HelpSettingsScreen(onBack = back)
+                    else -> SettingsDetailPlaceholder(
+                        category = categories.find { it.id == subScreen } ?: SettingCategory("unknown", "Settings", "", Icons.Default.Settings, "General"),
+                        onBack = back
+                    )
+                }
             }
         }
     }
@@ -194,7 +214,8 @@ fun AudioEqualizerSettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
+            .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         SettingsSubscreenHeader(
             title = "Audio & Equalizer",
@@ -207,7 +228,12 @@ fun AudioEqualizerSettingsScreen(
 }
 
 @Composable
-fun SettingsList(categories: List<SettingCategory>, onCategoryClick: (String) -> Unit) {
+fun SettingsList(
+    categories: List<SettingCategory>,
+    showHelpIcons: Boolean = false,
+    onToggleHelpIcons: () -> Unit = {},
+    onCategoryClick: (String) -> Unit
+) {
     var query by rememberSaveable { mutableStateOf("") }
     val trimmed = query.trim()
     val filtered = remember(categories, trimmed) {
@@ -234,12 +260,35 @@ fun SettingsList(categories: List<SettingCategory>, onCategoryClick: (String) ->
     ) {
         item(key = "settings_title") {
             Column(Modifier.fillMaxWidth().padding(horizontal = OniSkin.spacing.xxs)) {
-                Text("Settings", style = OniSkin.typography.displayMedium, color = OniSkin.colors.textPrimary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Settings",
+                        style = OniSkin.typography.displayMedium,
+                        color = OniSkin.colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = onToggleHelpIcons,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("settings_help_icons_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (showHelpIcons) Icons.AutoMirrored.Filled.Help else Icons.AutoMirrored.Outlined.HelpOutline,
+                            contentDescription = if (showHelpIcons) "Hide help icons" else "Show help icons",
+                            tint = if (showHelpIcons) OniSkin.colors.primary else OniSkin.colors.textSecondary
+                        )
+                    }
+                }
                 Spacer(Modifier.height(OniSkin.spacing.xxs))
                 Text(
-                    "Tune oniPlayer to the way you listen",
+                    if (showHelpIcons) "Help icons are visible — tap any info icon for details"
+                    else "Tune oniPlayer to the way you listen",
                     style = OniSkin.typography.bodyMedium,
-                    color = OniSkin.colors.textSecondary
+                    color = if (showHelpIcons) OniSkin.colors.primary else OniSkin.colors.textSecondary
                 )
                 Spacer(Modifier.height(OniSkin.spacing.md))
             }
@@ -330,10 +379,13 @@ fun SettingsList(categories: List<SettingCategory>, onCategoryClick: (String) ->
 
 @Composable
 fun SettingsDetailPlaceholder(category: SettingCategory, onBack: () -> Unit) {
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+    Column(
+        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         SettingsSubscreenHeader(title = category.title, subtitle = "Settings category", onBack = onBack, backButtonTestTag = "settings_back_button")
         Spacer(Modifier.height(OniSkin.spacing.section))
-        Box(Modifier.fillMaxWidth().padding(horizontal = OniSkin.spacing.screenHorizontal)) {
+        Box(Modifier.widthIn(max = 840.dp).fillMaxWidth().padding(horizontal = OniSkin.spacing.screenHorizontal)) {
             OniSurface(
                 modifier = Modifier.fillMaxWidth(),
                 variant = OniSurfaceVariant.Soft,

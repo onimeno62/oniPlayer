@@ -86,7 +86,6 @@ private fun hostSortSongs(list: List<SongEntity>, sortBy: String, ascending: Boo
  * - Category, list and group screens share ONE pinned [LibraryStickyHeader].
  * - Two shared, persistent layout styles (category lists / song lists) from [LibraryPreferencesStore].
  * - Sort order is persisted too.
- * - Search in the header is contextual: it filters whatever list is currently shown.
  * - Song lists use com.example.ui.library.components.SongsListView (swipe actions + fast scroller),
  *   which is imported explicitly and therefore shadows the legacy same-named function in this package.
  * - [onDashboardResumeVisibleChange] tells the app-level mini-player whether the dashboard's
@@ -267,7 +266,7 @@ fun LibraryHostScreen(
         }
     }
 
-    // Songs currently visible in a song list: contextual search + persisted sort.
+    // Songs currently visible in a song list using persisted sort order.
     // Detail/header playback uses the same authoritative song set as the body.
     val playlistSongs = remember(activePlaylist, songs) {
         val playlist = activePlaylist ?: return@remember emptyList()

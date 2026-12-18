@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 
 enum class LyricLineMode { UNDERNEATH, OVER_BOTTOM, HIDDEN }
-enum class SeekBarStyle { SIMPLE, WAVY, DOT_LINE, AUDIO_SPECTRUM }
+enum class SeekBarStyle { SIMPLE, WAVY, DOT_LINE, AUDIO_SPECTRUM, GLOW_RAIL }
 
 /**
  * Canvas Player Screen - Apple Music inspired design

@@ -341,6 +341,14 @@ fun InteractionSettingsScreen(
                     onCheckedChange = { PlayerSettingsStore.update(context, PlayerSettingsStore.KEEP_SCREEN_ON, it) },
                     testTag = "setting_keep_screen_on"
                 )
+                SettingDivider()
+                SwitchSettingRow(
+                    title = "Show help icons",
+                    description = "Display info icons next to settings for quick explanations.",
+                    checked = settings.showSettingsHelpIcons,
+                    onCheckedChange = { PlayerSettingsStore.update(context, PlayerSettingsStore.SHOW_SETTINGS_HELP_ICONS, it) },
+                    testTag = "setting_show_help_icons"
+                )
             }
         }
         item {

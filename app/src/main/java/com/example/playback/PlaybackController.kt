@@ -470,15 +470,32 @@ class PlaybackController(private val service: MediaSessionService) {
         savePlaybackState()
     }
 
-    fun pause() { if (!isReleased) player.pause() }
+    fun pause() {
+        if (!isReleased) {
+            if (playbackDelayController.countdown.value != null) {
+                cancelDelay(publishState = false)
+            }
+            player.pause()
+            publish()
+        }
+    }
     fun resume() {
         if (!isReleased) {
+            if (playbackDelayController.countdown.value != null) {
+                cancelDelay(publishState = false)
+            }
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
             player.play()
         }
     }
     fun toggle() {
         if (!isReleased) {
+            if (playbackDelayController.countdown.value != null) {
+                cancelDelay(publishState = false)
+                player.pause()
+                publish()
+                return
+            }
             if (player.isPlaying) {
                 player.pause()
             } else {

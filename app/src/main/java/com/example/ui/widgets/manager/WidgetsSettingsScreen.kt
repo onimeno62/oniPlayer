@@ -1,16 +1,22 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.example.ui.widgets.manager
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
@@ -54,7 +60,10 @@ fun WidgetsSettingsScreen(onBack: () -> Unit) {
         scope.launch { WidgetSettingsStore.update(context, transform) }
     }
 
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+    Column(
+        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         SettingsSubscreenHeader(
             title = "Home Screen Widgets",
             subtitle = "Control widget visibility and refresh behavior",
@@ -63,7 +72,10 @@ fun WidgetsSettingsScreen(onBack: () -> Unit) {
         )
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(horizontal = OniSkin.spacing.screenHorizontal),
+            modifier = Modifier
+                .widthIn(max = 840.dp)
+                .fillMaxSize()
+                .padding(horizontal = OniSkin.spacing.screenHorizontal),
             verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.section),
             contentPadding = PaddingValues(top = OniSkin.spacing.xs, bottom = 96.dp)
         ) {
@@ -189,7 +201,11 @@ private fun RefreshChoiceRow(
             }
             Text("${selected}s", style = OniSkin.typography.labelMedium, color = if (enabled) OniSkin.colors.primary else OniSkin.colors.disabled)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs),
+            verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xxs)
+        ) {
             values.forEach { value ->
                 FilterChip(
                     selected = enabled && selected == value,
@@ -205,7 +221,9 @@ private fun RefreshChoiceRow(
                         disabledLabelColor = OniSkin.colors.disabled
                     ),
                     shape = OniSkin.shapes.chip,
-                    modifier = Modifier.testTag("${testTag}_$value")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("${testTag}_$value")
                 )
             }
         }

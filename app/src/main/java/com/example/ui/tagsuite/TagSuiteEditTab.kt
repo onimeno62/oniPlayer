@@ -1,10 +1,8 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.example.ui.tagsuite
 
-import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardActions
@@ -42,8 +40,11 @@ fun TagSuiteEditTab(
     draft: TagDraft,
     initialDraft: TagDraft,
     dirtyFields: Set<TagField>,
+    currentFilePath: String,
     showInlineArtworkCard: Boolean,
     onDraftChange: (TagDraft) -> Unit,
+    onPickCover: () -> Unit,
+    onExtractEmbedded: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -51,22 +52,6 @@ fun TagSuiteEditTab(
     val coroutineScope = rememberCoroutineScope()
     var isCropped by remember { mutableStateOf(true) }
     var isAiOptimizing by remember { mutableStateOf(false) }
-
-    val coverPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: Exception) {
-            }
-            onDraftChange(draft.copy(albumArtUri = uri.toString()))
-            Toast.makeText(context, "Cover image selected", Toast.LENGTH_SHORT).show()
-        }
-    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -81,16 +66,8 @@ fun TagSuiteEditTab(
                     isDirty = TagField.COVER_ART in dirtyFields,
                     isCropped = isCropped,
                     onToggleCrop = { isCropped = !isCropped },
-                    onPickCover = {
-                        coverPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    onExtractEmbedded = {
-                        val embedded = Uri.parse("content://media/external/audio/media/${song.id}/albumart").toString()
-                        onDraftChange(draft.copy(albumArtUri = embedded))
-                        Toast.makeText(context, "Restored embedded album art URI", Toast.LENGTH_SHORT).show()
-                    },
+                    onPickCover = onPickCover,
+                    onExtractEmbedded = onExtractEmbedded,
                     onRemoveCover = {
                         onDraftChange(draft.copy(albumArtUri = null))
                         Toast.makeText(context, "Cover removed in draft", Toast.LENGTH_SHORT).show()
@@ -118,10 +95,37 @@ fun TagSuiteEditTab(
                         fontWeight = FontWeight.Bold,
                         color = OniSkin.colors.primary
                     )
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
+                        horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs),
+                        verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
                     ) {
+                        OutlinedButton(
+                            onClick = {
+                                val parsed = parseTagsFromFilename(currentFilePath)
+                                if (parsed.title.isBlank()) {
+                                    Toast.makeText(context, "Filename had no parseable tags", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    onDraftChange(
+                                        draft.copy(
+                                            title = parsed.title.ifBlank { draft.title },
+                                            artist = parsed.artist ?: draft.artist,
+                                            track = parsed.track ?: draft.track
+                                        )
+                                    )
+                                    Toast.makeText(context, "Parsed tags from filename", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("tag_suite_parse_filename"),
+                            shape = OniSkin.shapes.button
+                        ) {
+                            Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(OniSkin.spacing.xs))
+                            Text("From Filename", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+
                         FilledTonalButton(
                             onClick = {
                                 val cleanedTitle = GeminiMusicService.cleanMusicTitle(draft.title)
@@ -135,7 +139,6 @@ fun TagSuiteEditTab(
                                 Toast.makeText(context, "Cleaned title & artist formatting", Toast.LENGTH_SHORT).show()
                             },
                             modifier = Modifier
-                                .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("tag_suite_clean_names"),
                             shape = OniSkin.shapes.button
@@ -150,7 +153,7 @@ fun TagSuiteEditTab(
                                 coroutineScope.launch {
                                     isAiOptimizing = true
                                     val result = GeminiMusicService.optimizeMusicTags(
-                                        fileName = File(song.filePath).name,
+                                        fileName = File(currentFilePath).name,
                                         currentTitle = draft.title,
                                         currentArtist = draft.artist,
                                         currentAlbum = draft.album
@@ -173,7 +176,6 @@ fun TagSuiteEditTab(
                             },
                             enabled = !isAiOptimizing,
                             modifier = Modifier
-                                .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("tag_suite_ai_suggest"),
                             shape = OniSkin.shapes.button
@@ -381,11 +383,61 @@ fun TagSuiteEditTab(
                     verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
                 ) {
                     Text(
-                        text = "NOTES & COMMENTS",
+                        text = "NOTES, RATING & COMMENTS",
                         style = OniSkin.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = OniSkin.colors.primary
                     )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (TagField.RATING in dirtyFields) "Track Rating *" else "Track Rating",
+                            style = OniSkin.typography.bodyMedium,
+                            color = if (TagField.RATING in dirtyFields) OniSkin.colors.primary else OniSkin.colors.textSecondary
+                        )
+                        if (TagField.RATING in dirtyFields) {
+                            IconButton(
+                                onClick = { onDraftChange(draft.resetField(TagField.RATING, initialDraft)) },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Undo,
+                                    contentDescription = "Revert rating",
+                                    tint = OniSkin.colors.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xxs),
+                        verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xxs)
+                    ) {
+                        (1..5).forEach { star ->
+                            val filled = star <= draft.rating
+                            IconButton(
+                                onClick = {
+                                    val nextRating = if (draft.rating == star) 0 else star
+                                    onDraftChange(draft.copy(rating = nextRating))
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("tag_suite_star_$star")
+                            ) {
+                                Icon(
+                                    imageVector = if (filled) Icons.Default.Star else Icons.Default.StarBorder,
+                                    contentDescription = "Rate $star stars",
+                                    tint = if (filled) OniSkin.colors.primary else OniSkin.colors.textTertiary
+                                )
+                            }
+                        }
+                    }
+
                     TagTextField(
                         value = draft.comment,
                         label = "Comment",
@@ -465,9 +517,9 @@ fun CoverArtworkCard(
                     }
                 }
 
-                Row(
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xxs),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.xxs)
                 ) {
                     IconButton(
                         onClick = onPickCover,

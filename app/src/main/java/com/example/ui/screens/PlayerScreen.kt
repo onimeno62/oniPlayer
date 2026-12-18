@@ -7,7 +7,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -51,6 +57,8 @@ import com.example.ui.player.components.*
 import com.example.ui.player.components.lyrics.LyricEmphasis
 import com.example.ui.player.components.lyrics.rememberLyricsAppearance
 import com.example.ui.player.model.PlayerUiState
+import com.example.ui.theme.LocalGlassEffectEnabled
+import com.example.ui.theme.LocalReduceMotion
 import com.example.ui.theme.OniSkin
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.RectangleShape
@@ -109,6 +117,8 @@ fun PlayerScreen(
     val currentSeekBarStyle by viewModel.playerSeekBarStyle.collectAsStateWithLifecycle()
     val currentLyricMode by viewModel.playerLyricMode.collectAsStateWithLifecycle()
     val currentLineCount by viewModel.playerLyricLines.collectAsStateWithLifecycle()
+    val nowPlayingEffect by viewModel.nowPlayingEffect.collectAsStateWithLifecycle()
+    val beatEnergy by viewModel.audioEngine.beatEnergy.collectAsStateWithLifecycle()
     val playlists by viewModel.allPlaylists.collectAsStateWithLifecycle()
 
     // Intercept hardware back button to return to library screen context
@@ -181,6 +191,7 @@ fun PlayerScreen(
             1 -> SeekBarStyle.WAVY
             2 -> SeekBarStyle.DOT_LINE
             3 -> SeekBarStyle.AUDIO_SPECTRUM
+            4 -> SeekBarStyle.GLOW_RAIL
             else -> SeekBarStyle.SIMPLE
         },
         lyricLineMode = when (currentLyricMode) {
@@ -191,6 +202,8 @@ fun PlayerScreen(
         lineCount = currentLineCount,
         audioVisualizerMode = audioVisualizerMode,
         audioSessionId = audioSessionId,
+        nowPlayingEffect = nowPlayingEffect,
+        beatEnergy = beatEnergy,
         modifier = modifier
     )
 
@@ -376,9 +389,26 @@ fun PlayerContent(
     lyricLineMode: LyricLineMode = LyricLineMode.UNDERNEATH,
     lineCount: Int = 2,
     audioVisualizerMode: Int = 0,
-    audioSessionId: Int = -1
+    audioSessionId: Int = -1,
+    nowPlayingEffect: Int = 1,
+    beatEnergy: Float = 0.5f
 ) {
     val song = uiState.currentSong
+    val reduceMotion = LocalReduceMotion.current
+    val artworkPulseScale = if (nowPlayingEffect >= 1 && uiState.isPlaying && !reduceMotion) {
+        val infinite = rememberInfiniteTransition(label = "artwork_living_pulse")
+        val breath by infinite.animateFloat(
+            initialValue = 1.0f,
+            targetValue = if (nowPlayingEffect == 2) 1.045f else 1.03f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = FastOutSlowInEasing),
+                repeatMode = AnimRepeatMode.Reverse
+            ),
+            label = "artwork_breath_scale"
+        )
+        breath
+    } else 1.0f
+    val showAmbientGlow = nowPlayingEffect == 2 && song != null
     val scrollState = rememberScrollState()
     val layoutDirection = LocalLayoutDirection.current
     val isRtl = layoutDirection == LayoutDirection.Rtl
@@ -480,169 +510,95 @@ fun PlayerContent(
 
                 if (!isLandscape) {
                     val visibleLyricLines = lineCount.coerceIn(1, 3)
-                    val estimatedLyricsHeight = if (lyricLineMode == LyricLineMode.HIDDEN) 0.dp else (28 + visibleLyricLines * 22).dp
-                    val estimatedControllerHeight = 196.dp + estimatedLyricsHeight
-                    val maxArtForViewport = (availableHeight - estimatedControllerHeight - 28.dp).coerceAtLeast(180.dp)
-                    val artworkHeight = (availableHeight * 0.60f).coerceIn(180.dp, minOf(540.dp, maxArtForViewport))
-                    val metadataBottomGap = 6.dp
-                    val fadeOverlayHeight = minOf(300.dp, artworkHeight * 0.68f)
+                    val fontScale = density.fontScale.coerceAtLeast(1f)
+                    val useScrollFallback = availableHeight < (440f + (fontScale - 1f) * 90f).dp
 
-                    // Portrait composition:
-                    // 1) black OLED canvas
-                    // 2) borderless full-bleed artwork in the upper visual region
-                    // 3) artwork dissolves into a pitch-black negative-space fade
-                    // 4) metadata is bottom-anchored immediately above the controller
-                    // 5) controller is anchored directly above Scaffold's navigation bar
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.Black)
-                            .windowInsetsPadding(WindowInsets.statusBars)
-                    ) {
-                        if (audioVisualizerMode == AudioVisualizerMode.OFF.ordinal) {
-                            OniArtwork(
-                                artworkUri = song.albumArtUri,
-                                contentDescription = "Album art for ${song.displayTitle}",
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(artworkHeight)
-                                    .align(Alignment.TopCenter),
-                                shape = RectangleShape,
-                                elevation = 0.dp,
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            AudioSpectrumVisualizer(
-                                mode = AudioVisualizerMode.entries.getOrElse(audioVisualizerMode) { AudioVisualizerMode.BARS },
-                                audioSessionId = audioSessionId,
-                                isPlaying = uiState.isPlaying,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(artworkHeight)
-                                    .align(Alignment.TopCenter)
-                            )
-                        }
-
-                        Box(
+                    if (useScrollFallback) {
+                        val fallbackArtHeight = (availableHeight * 0.48f).coerceIn(160.dp, 260.dp)
+                        val fadeOverlayHeight = minOf(180.dp, fallbackArtHeight * 0.65f)
+                        Column(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(120.dp)
-                                .align(Alignment.TopCenter)
-                                .background(
-                                    Brush.verticalGradient(
-                                        0f to Color.Black.copy(alpha = 0.88f),
-                                        0.35f to Color.Black.copy(alpha = 0.50f),
-                                        0.72f to Color.Black.copy(alpha = 0.14f),
-                                        1f to Color.Transparent
-                                    )
-                                )
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(fadeOverlayHeight)
-                                .align(Alignment.TopCenter)
-                                .offset(y = (artworkHeight - fadeOverlayHeight).coerceAtLeast(0.dp))
-                                .background(
-                                    Brush.verticalGradient(
-                                        0f to Color.Transparent,
-                                        0.18f to Color.Black.copy(alpha = 0.18f),
-                                        0.36f to Color.Black.copy(alpha = 0.46f),
-                                        0.56f to Color.Black.copy(alpha = 0.72f),
-                                        0.74f to Color.Black.copy(alpha = 0.91f),
-                                        0.88f to Color.Black.copy(alpha = 0.98f),
-                                        1f to Color.Black
-                                    )
-                                )
-                        )
-
-                        PlayerTopBar(
-                            title = "",
-                            onNavigateBack = onNavigateBack,
-                            onQueueClick = onOpenQueue,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .widthIn(max = 720.dp)
-                                .fillMaxWidth()
-                                .padding(horizontal = OniSkin.spacing.screenHorizontal)
-                        )
-
-                        // Metadata is anchored to the artwork boundary, not to the controller.
-                        // The controller has its own bottom anchor so changing lyric count / card height
-                        // can never move the metadata or change its distance from the navigation bar.
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .widthIn(max = 560.dp)
-                                .fillMaxWidth()
-                                .height((artworkHeight - metadataBottomGap).coerceAtLeast(0.dp))
-                                .padding(
-                                    start = OniSkin.spacing.screenHorizontal,
-                                    end = OniSkin.spacing.screenHorizontal
-                                ),
-                            contentAlignment = Alignment.BottomCenter
-                        ) {
-                            PlayerTrackInfo(
-                                title = song.displayTitle,
-                                artist = song.displayArtist,
-                                album = song.displayAlbum,
-                                isFavorite = uiState.isFavorite,
-                                onToggleFavorite = onToggleFavorite,
-                                horizontalPadding = 0.dp,
-                                useSerifFont = true,
-                                qualityBadge = song.audioQualityLabel(),
-                                onMenuClick = onOpenMenuModal,
-                                highContrast = true
-                            )
-                        }
-
-                        // Controller is independently pinned to the bottom of the Player content area.
-                        // Scaffold's bottom inset already ends this area immediately above the navigation bar.
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .widthIn(max = 560.dp)
-                                .fillMaxWidth()
-                                .padding(
-                                    start = OniSkin.spacing.screenHorizontal,
-                                    end = OniSkin.spacing.screenHorizontal,
-                                    bottom = 4.dp
-                                )
+                                .fillMaxSize()
+                                .background(Color.Black)
+                                .verticalScroll(scrollState),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(OniSkin.shapes.xxl)
-                                     .background(OniSkin.surfaces.soft.containerColor)
-                                     .border(
-                                         OniSkin.surfaces.soft.borderStroke ?: BorderStroke(
-                                             1.dp,
-                                             OniSkin.colors.outline.copy(alpha = 0.5f)
-                                         ),
-                                         OniSkin.shapes.xxl
-                                     )
+                                    .height(fallbackArtHeight)
                             ) {
+                                if (audioVisualizerMode == AudioVisualizerMode.OFF.ordinal) {
+                                    OniArtwork(
+                                        artworkUri = song.albumArtUri,
+                                        contentDescription = "Album art for ${song.displayTitle}",
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                scaleX = artworkPulseScale
+                                                scaleY = artworkPulseScale
+                                            },
+                                        shape = RectangleShape,
+                                        elevation = 0.dp,
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    AudioSpectrumVisualizer(
+                                        mode = AudioVisualizerMode.entries.getOrElse(audioVisualizerMode) { AudioVisualizerMode.BARS },
+                                        audioSessionId = audioSessionId,
+                                        isPlaying = uiState.isPlaying,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(2.dp)
+                                        .height(100.dp)
+                                        .align(Alignment.TopCenter)
                                         .background(
-                                            Brush.horizontalGradient(
-                                                listOf(
-                                                    Color.White.copy(alpha = 0.02f),
-                                                    Color.White.copy(alpha = 0.10f),
-                                                    Color.White.copy(alpha = 0.02f)
-                                                )
+                                            Brush.verticalGradient(
+                                                0f to Color.Black.copy(alpha = 0.88f),
+                                                0.5f to Color.Black.copy(alpha = 0.35f),
+                                                1f to Color.Transparent
                                             )
                                         )
                                 )
-                                Column(
+
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 18.dp, vertical = 12.dp)
+                                        .height(fadeOverlayHeight)
+                                        .align(Alignment.BottomCenter)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0f to Color.Transparent,
+                                                0.45f to Color.Black.copy(alpha = 0.60f),
+                                                1f to Color.Black
+                                            )
+                                        )
+                                )
+
+                                PlayerTopBar(
+                                    title = "",
+                                    onNavigateBack = onNavigateBack,
+                                    onQueueClick = onOpenQueue,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .widthIn(max = 720.dp)
+                                        .fillMaxWidth()
+                                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                                        .padding(horizontal = OniSkin.spacing.screenHorizontal)
+                                )
+
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .widthIn(max = 560.dp)
+                                        .fillMaxWidth()
+                                        .padding(horizontal = OniSkin.spacing.screenHorizontal, vertical = 6.dp)
                                 ) {
-                                    if (lyricLineMode != LyricLineMode.HIDDEN) {
+                                    if (lyricLineMode == LyricLineMode.OVER_BOTTOM) {
                                         PlayerLyricsPreview(
                                             currentLyricLine = currentLyricLine,
                                             nextLyricLine = nextLyricLine,
@@ -654,55 +610,216 @@ fun PlayerContent(
                                             lineCount = visibleLyricLines,
                                             horizontalPadding = 0.dp
                                         )
-
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 10.dp)
-                                                .height(1.dp)
-                                                .background(OniSkin.colors.outline.copy(alpha = 0.28f))
-                                        )
-
-                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Spacer(modifier = Modifier.height(6.dp))
                                     }
-
-                                    PlayerProgress(
-                                        positionMs = uiState.position,
-                                        durationMs = uiState.duration,
-                                        onSeek = onSeek,
+                                    PlayerTrackInfo(
+                                        title = song.displayTitle,
+                                        artist = song.displayArtist,
+                                        album = song.displayAlbum,
+                                        isFavorite = uiState.isFavorite,
+                                        onToggleFavorite = onToggleFavorite,
                                         horizontalPadding = 0.dp,
-                                        seekBarStyle = seekBarStyle
-                                    )
-
-                                    Spacer(modifier = Modifier.height(8.dp))
-
-                                    PlayerPlaybackControls(
-                                        isPlaying = uiState.isPlaying,
-                                        isPreparing = uiState.isPreparing,
-                                        isShuffle = uiState.isShuffle,
-                                        isRepeat = uiState.isRepeat,
-                                        playbackDelayCountdown = uiState.playbackDelayCountdown,
-                                        onTogglePlayPause = onTogglePlayPause,
-                                        onSkipNext = onSkipNext,
-                                        onSkipPrevious = onSkipPrevious,
-                                        onToggleShuffle = onToggleShuffle,
-                                        onToggleRepeat = onToggleRepeat,
-                                        horizontalPadding = 0.dp,
-                                        shuffleType = uiState.shuffleType,
-                                        repeatMode = uiState.repeatMode,
-                                        onSelectShuffleType = onSelectShuffleType,
-                                        onSelectRepeatMode = onSelectRepeatMode
+                                        useSerifFont = true,
+                                        qualityBadge = song.audioQualityLabel(),
+                                        onMenuClick = onOpenMenuModal,
+                                        highContrast = true
                                     )
                                 }
                             }
+
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(max = 560.dp)
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = OniSkin.spacing.screenHorizontal,
+                                        end = OniSkin.spacing.screenHorizontal,
+                                        bottom = 8.dp
+                                    )
+                            ) {
+                                PlayerControllerCard(
+                                    uiState = uiState,
+                                    currentLyricLine = currentLyricLine,
+                                    nextLyricLine = nextLyricLine,
+                                    thirdLyricLine = thirdLyricLine,
+                                    lyricLineMode = lyricLineMode,
+                                    visibleLyricLines = visibleLyricLines,
+                                    seekBarStyle = seekBarStyle,
+                                    beatEnergy = beatEnergy,
+                                    onOpenKaraoke = onOpenKaraoke,
+                                    onSeek = onSeek,
+                                    onTogglePlayPause = onTogglePlayPause,
+                                    onSkipNext = onSkipNext,
+                                    onSkipPrevious = onSkipPrevious,
+                                    onToggleShuffle = onToggleShuffle,
+                                    onToggleRepeat = onToggleRepeat,
+                                    onSelectShuffleType = onSelectShuffleType,
+                                    onSelectRepeatMode = onSelectRepeatMode
+                                )
+                            }
                         }
-                    }                } else {
+                    } else {
+                        // Portrait composition:
+                        // Artwork fills remaining vertical space above the controller card so metadata
+                        // and controls never collide at any font scale or viewport height.
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                            ) {
+                                if (audioVisualizerMode == AudioVisualizerMode.OFF.ordinal) {
+                                    OniArtwork(
+                                        artworkUri = song.albumArtUri,
+                                        contentDescription = "Album art for ${song.displayTitle}",
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                scaleX = artworkPulseScale
+                                                scaleY = artworkPulseScale
+                                            },
+                                        shape = RectangleShape,
+                                        elevation = 0.dp,
+                                        contentScale = ContentScale.Crop
+                                    )
+                                } else {
+                                    AudioSpectrumVisualizer(
+                                        mode = AudioVisualizerMode.entries.getOrElse(audioVisualizerMode) { AudioVisualizerMode.BARS },
+                                        audioSessionId = audioSessionId,
+                                        isPlaying = uiState.isPlaying,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(120.dp)
+                                        .align(Alignment.TopCenter)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0f to Color.Black.copy(alpha = 0.88f),
+                                                0.35f to Color.Black.copy(alpha = 0.50f),
+                                                0.72f to Color.Black.copy(alpha = 0.14f),
+                                                1f to Color.Transparent
+                                            )
+                                        )
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .fillMaxHeight(0.65f)
+                                        .align(Alignment.BottomCenter)
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0f to Color.Transparent,
+                                                0.18f to (if (showAmbientGlow) OniSkin.colors.primary.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.18f)),
+                                                0.36f to (if (showAmbientGlow) OniSkin.colors.primary.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.46f)),
+                                                0.56f to Color.Black.copy(alpha = 0.72f),
+                                                0.74f to Color.Black.copy(alpha = 0.91f),
+                                                0.88f to Color.Black.copy(alpha = 0.98f),
+                                                1f to Color.Black
+                                            )
+                                        )
+                                )
+
+                                PlayerTopBar(
+                                    title = "",
+                                    onNavigateBack = onNavigateBack,
+                                    onQueueClick = onOpenQueue,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .widthIn(max = 720.dp)
+                                        .fillMaxWidth()
+                                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                                        .padding(horizontal = OniSkin.spacing.screenHorizontal)
+                                )
+
+                                Column(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .widthIn(max = 560.dp)
+                                        .fillMaxWidth()
+                                        .padding(
+                                            start = OniSkin.spacing.screenHorizontal,
+                                            end = OniSkin.spacing.screenHorizontal,
+                                            bottom = 6.dp
+                                        )
+                                ) {
+                                    if (lyricLineMode == LyricLineMode.OVER_BOTTOM) {
+                                        PlayerLyricsPreview(
+                                            currentLyricLine = currentLyricLine,
+                                            nextLyricLine = nextLyricLine,
+                                            thirdLyricLine = thirdLyricLine,
+                                            hasSynchronizedLyrics = uiState.hasSynchronizedLyrics,
+                                            onClick = onOpenKaraoke,
+                                            isFetchingLyrics = uiState.isFetchingLyrics,
+                                            lyricLineMode = lyricLineMode,
+                                            lineCount = visibleLyricLines,
+                                            horizontalPadding = 0.dp
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                    }
+                                    PlayerTrackInfo(
+                                        title = song.displayTitle,
+                                        artist = song.displayArtist,
+                                        album = song.displayAlbum,
+                                        isFavorite = uiState.isFavorite,
+                                        onToggleFavorite = onToggleFavorite,
+                                        horizontalPadding = 0.dp,
+                                        useSerifFont = true,
+                                        qualityBadge = song.audioQualityLabel(),
+                                        onMenuClick = onOpenMenuModal,
+                                        highContrast = true
+                                    )
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(max = 560.dp)
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = OniSkin.spacing.screenHorizontal,
+                                        end = OniSkin.spacing.screenHorizontal,
+                                        bottom = 4.dp
+                                    )
+                            ) {
+                                PlayerControllerCard(
+                                    uiState = uiState,
+                                    currentLyricLine = currentLyricLine,
+                                    nextLyricLine = nextLyricLine,
+                                    thirdLyricLine = thirdLyricLine,
+                                    lyricLineMode = lyricLineMode,
+                                    visibleLyricLines = visibleLyricLines,
+                                    seekBarStyle = seekBarStyle,
+                                    beatEnergy = beatEnergy,
+                                    onOpenKaraoke = onOpenKaraoke,
+                                    onSeek = onSeek,
+                                    onTogglePlayPause = onTogglePlayPause,
+                                    onSkipNext = onSkipNext,
+                                    onSkipPrevious = onSkipPrevious,
+                                    onToggleShuffle = onToggleShuffle,
+                                    onToggleRepeat = onToggleRepeat,
+                                    onSelectShuffleType = onSelectShuffleType,
+                                    onSelectRepeatMode = onSelectRepeatMode
+                                )
+                            }
+                        }
+                    }
+                } else {
                     // Landscape Responsive Two-Pane Layout
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(Color.Black)
-                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
                             .padding(horizontal = OniSkin.spacing.screenHorizontal, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -730,7 +847,7 @@ fun PlayerContent(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
-                                val landscapeArtMax = (availableHeight - 104.dp).coerceIn(120.dp, 320.dp)
+                                val landscapeArtMax = (availableHeight - 88.dp).coerceIn(88.dp, 320.dp)
                                 if (audioVisualizerMode == AudioVisualizerMode.OFF.ordinal) {
                                     PlayerArtwork(
                                         song = song,
@@ -757,7 +874,7 @@ fun PlayerContent(
                                     .weight(0.58f)
                                     .fillMaxHeight()
                                     .verticalScroll(rightPaneScrollState),
-                                verticalArrangement = Arrangement.SpaceEvenly,
+                                verticalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm, Alignment.CenterVertically),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 PlayerTrackInfo(
@@ -767,7 +884,10 @@ fun PlayerContent(
                                     isFavorite = uiState.isFavorite,
                                     onToggleFavorite = onToggleFavorite,
                                     horizontalPadding = 0.dp,
-                                    useSerifFont = true
+                                    useSerifFont = true,
+                                    qualityBadge = song.audioQualityLabel(),
+                                    onMenuClick = onOpenMenuModal,
+                                    highContrast = true
                                 )
 
                                 PlayerProgress(
@@ -775,7 +895,9 @@ fun PlayerContent(
                                     durationMs = uiState.duration,
                                     onSeek = onSeek,
                                     horizontalPadding = 0.dp,
-                                    seekBarStyle = seekBarStyle
+                                    seekBarStyle = seekBarStyle,
+                                    beatEnergy = beatEnergy,
+                                    isPlaying = uiState.isPlaying
                                 )
 
                                 PlayerPlaybackControls(
@@ -784,6 +906,7 @@ fun PlayerContent(
                                     isShuffle = uiState.isShuffle,
                                     isRepeat = uiState.isRepeat,
                                     playbackDelayCountdown = uiState.playbackDelayCountdown,
+                                    playbackDelayTotalSeconds = uiState.playbackDelayTotalSeconds,
                                     onTogglePlayPause = onTogglePlayPause,
                                     onSkipNext = onSkipNext,
                                     onSkipPrevious = onSkipPrevious,
@@ -813,6 +936,120 @@ fun PlayerContent(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PlayerControllerCard(
+    uiState: PlayerUiState,
+    currentLyricLine: String?,
+    nextLyricLine: String?,
+    thirdLyricLine: String?,
+    lyricLineMode: LyricLineMode,
+    visibleLyricLines: Int,
+    seekBarStyle: SeekBarStyle,
+    beatEnergy: Float,
+    onOpenKaraoke: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onToggleRepeat: () -> Unit,
+    onSelectShuffleType: (ShuffleType?) -> Unit,
+    onSelectRepeatMode: (RepeatMode) -> Unit
+) {
+    val glassEnabled = LocalGlassEffectEnabled.current
+    val surfaceStyle = if (glassEnabled) OniSkin.surfaces.frosted else OniSkin.surfaces.soft
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(OniSkin.shapes.xxl)
+            .background(surfaceStyle.containerColor)
+            .border(
+                surfaceStyle.borderStroke ?: BorderStroke(
+                    1.dp,
+                    OniSkin.colors.outline.copy(alpha = 0.5f)
+                ),
+                OniSkin.shapes.xxl
+            )
+    ) {
+        if (glassEnabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.02f),
+                                Color.White.copy(alpha = 0.14f),
+                                Color.White.copy(alpha = 0.02f)
+                            )
+                        )
+                    )
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 12.dp)
+        ) {
+            if (lyricLineMode == LyricLineMode.UNDERNEATH) {
+                PlayerLyricsPreview(
+                    currentLyricLine = currentLyricLine,
+                    nextLyricLine = nextLyricLine,
+                    thirdLyricLine = thirdLyricLine,
+                    hasSynchronizedLyrics = uiState.hasSynchronizedLyrics,
+                    onClick = onOpenKaraoke,
+                    isFetchingLyrics = uiState.isFetchingLyrics,
+                    lyricLineMode = lyricLineMode,
+                    lineCount = visibleLyricLines,
+                    horizontalPadding = 0.dp
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp)
+                        .height(1.dp)
+                        .background(OniSkin.colors.outline.copy(alpha = 0.28f))
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            PlayerProgress(
+                positionMs = uiState.position,
+                durationMs = uiState.duration,
+                onSeek = onSeek,
+                horizontalPadding = 0.dp,
+                seekBarStyle = seekBarStyle,
+                beatEnergy = beatEnergy,
+                isPlaying = uiState.isPlaying
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            PlayerPlaybackControls(
+                isPlaying = uiState.isPlaying,
+                isPreparing = uiState.isPreparing,
+                isShuffle = uiState.isShuffle,
+                isRepeat = uiState.isRepeat,
+                playbackDelayCountdown = uiState.playbackDelayCountdown,
+                playbackDelayTotalSeconds = uiState.playbackDelayTotalSeconds,
+                onTogglePlayPause = onTogglePlayPause,
+                onSkipNext = onSkipNext,
+                onSkipPrevious = onSkipPrevious,
+                onToggleShuffle = onToggleShuffle,
+                onToggleRepeat = onToggleRepeat,
+                horizontalPadding = 0.dp,
+                shuffleType = uiState.shuffleType,
+                repeatMode = uiState.repeatMode,
+                onSelectShuffleType = onSelectShuffleType,
+                onSelectRepeatMode = onSelectRepeatMode
+            )
         }
     }
 }

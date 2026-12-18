@@ -60,6 +60,8 @@ private val AUTO_DOWNLOAD_LYRICS_WIFI_ONLY_KEY = booleanPreferencesKey("auto_dow
 private val PLAYBACK_DELAY_KEY = intPreferencesKey("playback_delay_seconds")
 private val CROSSFADE_ENABLED_KEY = booleanPreferencesKey("crossfade_enabled")
 private val CROSSFADE_DURATION_KEY = intPreferencesKey("crossfade_duration_seconds")
+private val USE_ARTWORK_ACCENT_KEY = booleanPreferencesKey("use_artwork_accent")
+private val UI_FONT_SCALE_KEY = floatPreferencesKey("ui_font_scale")
 
 class EngineStateFlowDelegate<T>(
     private val flow: StateFlow<T>,
@@ -125,6 +127,14 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     // Material You toggle state (default false)
     private val _materialYouEnabled = MutableStateFlow(false)
     val materialYouEnabled: StateFlow<Boolean> = _materialYouEnabled.asStateFlow()
+
+    // Dynamic accent extracted from current song artwork (opt-in so custom/Material You stays authoritative)
+    private val _useArtworkAccent = MutableStateFlow(false)
+    val useArtworkAccent: StateFlow<Boolean> = _useArtworkAccent.asStateFlow()
+
+    // App-wide UI text scale factor (0.9..1.2)
+    private val _uiFontScale = MutableStateFlow(1f)
+    val uiFontScale: StateFlow<Float> = _uiFontScale.asStateFlow()
 
     // Glass Effect toggle state (default true)
     private val _glassEffectEnabled = MutableStateFlow(true)
@@ -443,6 +453,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             queue = queueState.queue,
             floatingLyricsEnabled = features.floatingLyrics,
             playbackDelayCountdown = features.delayCountdown,
+            playbackDelayTotalSeconds = _nextSongDelaySeconds.value,
             sleepTimerMinutesLeft = features.timerMinutes,
             isSleepTimerRunning = features.timerRunning,
             isFetchingLyrics = features.isFetchingLyrics,
@@ -495,10 +506,12 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     _selectedThemeOption.value = preferences[THEME_OPTION_KEY] ?: "Dark"
                     _customAccentColor.value = preferences[ACCENT_COLOR_KEY] ?: "#3B73E3"
                     _materialYouEnabled.value = preferences[MATERIAL_YOU_KEY] ?: false
+                    _useArtworkAccent.value = preferences[USE_ARTWORK_ACCENT_KEY] ?: false
+                    _uiFontScale.value = (preferences[UI_FONT_SCALE_KEY] ?: 1f).coerceIn(0.85f, 1.25f)
                     _glassEffectEnabled.value = preferences[GLASS_EFFECT_KEY] ?: true
                     _blurStrength.value = preferences[BLUR_STRENGTH_KEY] ?: 20f
                     _nowPlayingEffect.value = (preferences[NOW_PLAYING_EFFECT_KEY] ?: 1).coerceIn(0, 2)
-                    _playerSeekBarStyle.value = (preferences[PLAYER_SEEKBAR_STYLE_KEY] ?: 0).coerceIn(0, 3)
+                    _playerSeekBarStyle.value = (preferences[PLAYER_SEEKBAR_STYLE_KEY] ?: 0).coerceIn(0, 4)
                     _playerLyricMode.value = (preferences[PLAYER_LYRIC_MODE_KEY] ?: 0).coerceIn(0, 2)
                     _playerLyricLines.value = (preferences[PLAYER_LYRIC_LINES_KEY] ?: 2).coerceIn(1, 3)
                     _playerAudioVisualizer.value = (preferences[PLAYER_AUDIO_VISUALIZER_KEY] ?: 0).coerceIn(0, 4)
@@ -676,6 +689,29 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    fun setUseArtworkAccent(enabled: Boolean) {
+        _useArtworkAccent.value = enabled
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                getApplication<Application>().dataStore.edit { preferences ->
+                    preferences[USE_ARTWORK_ACCENT_KEY] = enabled
+                }
+            }
+        }
+    }
+
+    fun setUiFontScale(scale: Float) {
+        val value = scale.coerceIn(0.85f, 1.25f)
+        _uiFontScale.value = value
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                getApplication<Application>().dataStore.edit { preferences ->
+                    preferences[UI_FONT_SCALE_KEY] = value
+                }
+            }
+        }
+    }
+
     fun setGlassEffectEnabled(enabled: Boolean) {
         _glassEffectEnabled.value = enabled
         viewModelScope.launch(Dispatchers.IO) {
@@ -729,7 +765,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun setPlayerSeekBarStyle(style: Int) {
-        val value = style.coerceIn(0, 3)
+        val value = style.coerceIn(0, 4)
         _playerSeekBarStyle.value = value
         viewModelScope.launch(Dispatchers.IO) { getApplication<Application>().dataStore.edit { it[PLAYER_SEEKBAR_STYLE_KEY] = value } }
     }
@@ -784,6 +820,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         setThemeOption("Dark", false)
         setCustomAccentColor("#3B73E3")
         setMaterialYouEnabled(false)
+        setUseArtworkAccent(false)
+        setUiFontScale(1f)
         setGlassEffectEnabled(true)
         setBlurStrength(20f)
         setCornerRadius(16f)
@@ -938,7 +976,12 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun togglePlayPause() {
-        cancelDelay()
+        if (playbackDelayCountdown.value != null) {
+            // First tap while pause-between-songs timer is active cancels the timer and stays paused.
+            cancelDelay()
+            audioEngine.pause()
+            return
+        }
         if (audioEngine.isPlaying.value) {
             audioEngine.pause()
         } else {

@@ -27,7 +27,8 @@ fun PlayerProgress(
     enabled: Boolean = true,
     horizontalPadding: Dp = OniSkin.spacing.screenHorizontal,
     seekBarStyle: SeekBarStyle = SeekBarStyle.SIMPLE,
-    beatEnergy: Float = 0.5f
+    beatEnergy: Float = 0.5f,
+    isPlaying: Boolean = true
 ) {
     Box(
         modifier = modifier
@@ -41,8 +42,9 @@ fun PlayerProgress(
             onSeek = onSeek,
             enabled = enabled,
             showTimeLabels = true,
+            isPlaying = isPlaying,
             activeTrackColor = OniSkin.colors.primary,
-            thumbColor = OniSkin.colors.primary,
+            secondaryTrackColor = OniSkin.colors.accentSecondary,
             style = seekBarStyle,
             beatEnergy = beatEnergy
         )

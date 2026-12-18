@@ -99,7 +99,7 @@ fun PlaylistsScreen(
                             icon = Icons.AutoMirrored.Filled.QueueMusic,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(260.dp)
+                                .heightIn(min = 180.dp, max = 260.dp)
                         )
                     }
                 } else {
@@ -155,7 +155,7 @@ fun PlaylistsScreen(
                             icon = Icons.AutoMirrored.Filled.QueueMusic,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(260.dp)
+                                .heightIn(min = 180.dp, max = 260.dp)
                         )
                     }
                 } else {

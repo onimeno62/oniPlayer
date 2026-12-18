@@ -49,31 +49,39 @@ object DefaultSkin {
         isDark: Boolean,
         accentColor: Color = DefaultPrimaryBlue,
         accentSecondary: Color = DefaultBrightBlue,
-        accentGlow: Color? = null
+        accentGlow: Color? = null,
+        backgroundOverride: Color? = null,
+        surfaceOverride: Color? = null,
+        surfaceElevatedOverride: Color? = null,
+        dividerOverride: Color? = null
     ): OniSkinTokens {
         val glow = accentGlow ?: accentColor.copy(alpha = if (isDark) 0.5f else 0.25f)
 
         val colors = if (isDark) {
+            val bg = backgroundOverride ?: DarkBackground
+            val surf = surfaceOverride ?: DarkSurface
+            val elev = surfaceElevatedOverride ?: DarkElevatedSurface
+            val div = dividerOverride ?: DarkDivider
             OniColorTokens(
                 primary = accentColor,
                 onPrimary = Color.White,
-                primaryContainer = DarkSoftBlue,
-                onPrimaryContainer = DefaultBrightBlue,
-                background = DarkBackground,
+                primaryContainer = if (accentColor == DefaultPrimaryBlue) DarkSoftBlue else accentColor.copy(alpha = 0.22f),
+                onPrimaryContainer = accentSecondary,
+                background = bg,
                 onBackground = DarkPrimaryText,
-                surface = DarkSurface,
+                surface = surf,
                 onSurface = DarkPrimaryText,
-                surfaceVariant = DarkSurface,
+                surfaceVariant = surf,
                 onSurfaceVariant = DarkSecondaryText,
-                surfaceElevated = DarkElevatedSurface,
-                outline = DarkDivider,
+                surfaceElevated = elev,
+                outline = div,
                 outlineVariant = Color(0xFF22232B),
                 error = Color(0xFFEF5350),
                 onError = Color.White,
                 textPrimary = DarkPrimaryText,
                 textSecondary = DarkSecondaryText,
                 textTertiary = DarkTertiaryText,
-                divider = DarkDivider,
+                divider = div,
                 disabled = DarkDisabled,
                 accent = accentColor,
                 accentSecondary = accentSecondary,
