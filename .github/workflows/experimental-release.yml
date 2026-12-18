@@ -49,10 +49,9 @@ jobs:
       - name: Prepare release assets
         run: |
           mkdir -p release-assets
-          SHORT_SHA="${GITHUB_SHA::7}"
-          cp app/build/outputs/apk/debug/app-debug.apk "release-assets/oniPlayer-experimental-${SHORT_SHA}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "release-assets/oniPlayer-experimental-${GITHUB_SHA}.apk"
           cd release-assets
-          sha256sum "oniPlayer-experimental-${SHORT_SHA}.apk" > SHA256SUMS.txt
+          sha256sum "oniPlayer-experimental-${GITHUB_SHA}.apk" > SHA256SUMS.txt
 
       - name: Create GitHub pre-release and upload APK
         uses: softprops/action-gh-release@v2
@@ -63,5 +62,5 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            release-assets/oniPlayer-experimental-${GITHUB_SHA::7}.apk
+            release-assets/oniPlayer-experimental-${{ github.sha }}.apk
             release-assets/SHA256SUMS.txt
