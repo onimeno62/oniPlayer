@@ -1,5 +1,6 @@
 name: Experimental APK Release
 
+# Keep releases gated to an explicit workflow change or manual dispatch.
 on:
   push:
     branches: [main]
