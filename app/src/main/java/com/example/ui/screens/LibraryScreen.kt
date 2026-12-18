@@ -149,8 +149,15 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
             viewModel.setActiveCategoryIndex(null)
         }
     }
+    val playerSettings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val defaultSortKey = when (playerSettings.libraryDefaultSort) {
+        1 -> "artist"
+        2 -> "album"
+        3 -> "recent"
+        else -> "title"
+    }
     var layoutMode by rememberSaveable { mutableStateOf("grid") } // "grid" or "list"
-    var sortBy by rememberSaveable { mutableStateOf("title") } // "title", "artist", "duration", "play_count"
+    var sortBy by rememberSaveable(defaultSortKey) { mutableStateOf(defaultSortKey) }
     var isSortAscending by rememberSaveable { mutableStateOf(true) }
     var showOptionsMenu by remember { mutableStateOf(false) }
 
@@ -211,54 +218,28 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
     val folderUiModels = remember(songs) { songs.toFolderUiModels() }
     val genreUiModels = remember(songs) { songs.toGenreUiModels() }
 
+    fun sortLibrarySongs(list: List<SongEntity>): List<SongEntity> {
+        val result = when (sortBy) {
+            "artist" -> list.sortedBy { it.customArtist ?: it.artist }
+            "album" -> list.sortedBy { it.customAlbum ?: it.album }
+            "recent" -> list.sortedByDescending { it.dateAdded }
+            "duration" -> list.sortedBy { it.duration }
+            "play_count" -> list.sortedByDescending { it.playCount }
+            else -> list.sortedBy { it.customTitle ?: it.title }
+        }
+        val descByDefault = sortBy == "play_count" || sortBy == "recent"
+        return when {
+            !isSortAscending && !descByDefault -> result.reversed()
+            isSortAscending && descByDefault -> result.reversed()
+            else -> result
+        }
+    }
+
     // Sort songs inside lists dynamically
-    val sortedSongs = remember(songs, sortBy, isSortAscending) {
-        val result = when (sortBy) {
-            "artist" -> songs.sortedBy { it.customArtist ?: it.artist }
-            "duration" -> songs.sortedBy { it.duration }
-            "play_count" -> songs.sortedByDescending { it.playCount }
-            else -> songs.sortedBy { it.customTitle ?: it.title }
-        }
-        if (!isSortAscending && sortBy != "play_count") result.reversed()
-        else if (isSortAscending && sortBy == "play_count") result.reversed()
-        else result
-    }
-
-    val sortedFavorites = remember(favorites, sortBy, isSortAscending) {
-        val result = when (sortBy) {
-            "artist" -> favorites.sortedBy { it.customArtist ?: it.artist }
-            "duration" -> favorites.sortedBy { it.duration }
-            "play_count" -> favorites.sortedByDescending { it.playCount }
-            else -> favorites.sortedBy { it.customTitle ?: it.title }
-        }
-        if (!isSortAscending && sortBy != "play_count") result.reversed()
-        else if (isSortAscending && sortBy == "play_count") result.reversed()
-        else result
-    }
-
-    val sortedHighRated = remember(highRatedSongs, sortBy, isSortAscending) {
-        val result = when (sortBy) {
-            "artist" -> highRatedSongs.sortedBy { it.customArtist ?: it.artist }
-            "duration" -> highRatedSongs.sortedBy { it.duration }
-            "play_count" -> highRatedSongs.sortedByDescending { it.playCount }
-            else -> highRatedSongs.sortedBy { it.customTitle ?: it.title }
-        }
-        if (!isSortAscending && sortBy != "play_count") result.reversed()
-        else if (isSortAscending && sortBy == "play_count") result.reversed()
-        else result
-    }
-
-    val sortedNeverPlayed = remember(neverPlayedSongs, sortBy, isSortAscending) {
-        val result = when (sortBy) {
-            "artist" -> neverPlayedSongs.sortedBy { it.customArtist ?: it.artist }
-            "duration" -> neverPlayedSongs.sortedBy { it.duration }
-            "play_count" -> neverPlayedSongs.sortedByDescending { it.playCount }
-            else -> neverPlayedSongs.sortedBy { it.customTitle ?: it.title }
-        }
-        if (!isSortAscending && sortBy != "play_count") result.reversed()
-        else if (isSortAscending && sortBy == "play_count") result.reversed()
-        else result
-    }
+    val sortedSongs = remember(songs, sortBy, isSortAscending) { sortLibrarySongs(songs) }
+    val sortedFavorites = remember(favorites, sortBy, isSortAscending) { sortLibrarySongs(favorites) }
+    val sortedHighRated = remember(highRatedSongs, sortBy, isSortAscending) { sortLibrarySongs(highRatedSongs) }
+    val sortedNeverPlayed = remember(neverPlayedSongs, sortBy, isSortAscending) { sortLibrarySongs(neverPlayedSongs) }
 
     val categoryMap = mapOf(
         0 to CategoryInfo(title = "All Songs", countText = "${songs.size} songs", icon = Icons.Default.MusicNote, iconBgColor = Color(0x1F9C27B0), iconColor = Color(0xFF9C27B0)),
@@ -404,20 +385,7 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
                             if (currentGroup != null) {
                                 val songsInGroup = uniqueFolders[currentGroup] ?: emptyList()
                                 val sortedSongsInGroup = remember(songsInGroup, sortBy, isSortAscending) {
-                                    val result = when (sortBy) {
-                                        "artist" -> songsInGroup.sortedBy { it.customArtist ?: it.artist }
-                                        "duration" -> songsInGroup.sortedBy { it.duration }
-                                        "play_count" -> songsInGroup.sortedByDescending { it.playCount }
-                                        else -> songsInGroup.sortedBy { it.customTitle ?: it.title }
-                                    }
-
-                                    if (!isSortAscending && sortBy != "play_count") {
-                                        result.reversed()
-                                    } else if (isSortAscending && sortBy == "play_count") {
-                                        result.reversed()
-                                    } else {
-                                        result
-                                    }
+                                    sortLibrarySongs(songsInGroup)
                                 }
 
                                 val heroArtwork = songsInGroup.firstNotNullOfOrNull { it.albumArtUri?.takeIf { uri -> uri.isNotBlank() } }
@@ -565,20 +533,7 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
                             if (currentGroup != null) {
                                 val songsInGroup = uniqueGenres[currentGroup] ?: emptyList()
                                 val sortedSongsInGroup = remember(songsInGroup, sortBy, isSortAscending) {
-                                    val result = when (sortBy) {
-                                        "artist" -> songsInGroup.sortedBy { it.customArtist ?: it.artist }
-                                        "duration" -> songsInGroup.sortedBy { it.duration }
-                                        "play_count" -> songsInGroup.sortedByDescending { it.playCount }
-                                        else -> songsInGroup.sortedBy { it.customTitle ?: it.title }
-                                    }
-
-                                    if (!isSortAscending && sortBy != "play_count") {
-                                        result.reversed()
-                                    } else if (isSortAscending && sortBy == "play_count") {
-                                        result.reversed()
-                                    } else {
-                                        result
-                                    }
+                                    sortLibrarySongs(songsInGroup)
                                 }
 
                                 val heroArtwork = songsInGroup.firstNotNullOfOrNull { it.albumArtUri?.takeIf { uri -> uri.isNotBlank() } }
@@ -1134,17 +1089,17 @@ fun GroupedListView(
         val sortedSongsInGroup = remember(songsInGroup, sortBy, isSortAscending) {
             val result = when (sortBy) {
                 "artist" -> songsInGroup.sortedBy { it.customArtist ?: it.artist }
+                "album" -> songsInGroup.sortedBy { it.customAlbum ?: it.album }
+                "recent" -> songsInGroup.sortedByDescending { it.dateAdded }
                 "duration" -> songsInGroup.sortedBy { it.duration }
                 "play_count" -> songsInGroup.sortedByDescending { it.playCount }
                 else -> songsInGroup.sortedBy { it.customTitle ?: it.title }
             }
-
-            if (!isSortAscending && sortBy != "play_count") {
-                result.reversed()
-            } else if (isSortAscending && sortBy == "play_count") {
-                result.reversed()
-            } else {
-                result
+            val descByDefault = sortBy == "play_count" || sortBy == "recent"
+            when {
+                !isSortAscending && !descByDefault -> result.reversed()
+                isSortAscending && descByDefault -> result.reversed()
+                else -> result
             }
         }
 
@@ -1485,7 +1440,14 @@ fun LibraryOptionsMenu(
                         fontWeight = FontWeight.Bold,
                         color = OniSkin.colors.primary
                     )
-                    val sortOptions = listOf("title" to "Title", "artist" to "Artist", "duration" to "Duration", "play_count" to "Most Played")
+                    val sortOptions = listOf(
+                        "title" to "Title",
+                        "artist" to "Artist",
+                        "album" to "Album",
+                        "recent" to "Recently Added",
+                        "duration" to "Duration",
+                        "play_count" to "Most Played"
+                    )
                     sortOptions.forEach { (key, label) ->
                         val isSelected = sortBy == key
                         OniSurface(

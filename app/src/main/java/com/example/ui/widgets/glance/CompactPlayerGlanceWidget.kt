@@ -20,8 +20,8 @@ class CompactPlayerGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val skin = WidgetGlanceHost.resolveSkin(context)
-        val plugin = WidgetGlanceHost.resolvePlugin("oni.miniplayer") ?: return
-        val renderer = plugin.createRenderer()
+        val plugin = WidgetGlanceHost.resolvePlugin("oni.miniplayer")
+        val renderer = WidgetGlanceHost.createRendererSafely(plugin)
 
         provideContent {
             val widgetState = currentState<Preferences>().toPlaybackState()

@@ -44,7 +44,8 @@ import com.example.ui.viewmodel.MusicPlayerViewModel
 fun AppearanceSettingsScreen(
     viewModel: MusicPlayerViewModel,
     onBack: () -> Unit,
-    onOpenPlayer: () -> Unit = { viewModel.selectTab(1) }
+    onOpenPlayer: () -> Unit = { viewModel.selectTab(1) },
+    onOpenWidgets: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val selectedThemeOption by viewModel.selectedThemeOption.collectAsStateWithLifecycle()
@@ -180,6 +181,14 @@ fun AppearanceSettingsScreen(
                                 )
                             }
                         }
+                        OniSecondaryButton(
+                            text = "Preview Widgets Appearance Sync",
+                            onClick = onOpenWidgets,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("appearance_open_widgets_preview")
+                        )
                     }
                 }
             }

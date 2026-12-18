@@ -8,4 +8,6 @@
     <string name="widget_lyrics_desc">Live scrolling lyrics and cues</string>
     <string name="widget_dynamic_album_name">oniPlayer Dynamic Album</string>
     <string name="widget_dynamic_album_desc">Artwork-first music identity</string>
+    <string name="widget_compact_queue_name">oniPlayer Compact Queue</string>
+    <string name="widget_compact_queue_desc">Current track and tappable Up Next queue</string>
 </resources>

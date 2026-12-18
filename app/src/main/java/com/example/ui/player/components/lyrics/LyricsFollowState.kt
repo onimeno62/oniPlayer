@@ -78,12 +78,17 @@ fun rememberLyricsFollowState(key: Any?): LyricsFollowState {
  * reset jumps instantly; later changes animate. Never scrolls while the user is browsing.
  */
 @Composable
-internal fun LyricsAutoFollowEffect(state: LyricsFollowState, activeIndex: Int, lineCount: Int) {
+internal fun LyricsAutoFollowEffect(
+    state: LyricsFollowState,
+    activeIndex: Int,
+    lineCount: Int,
+    smoothScroll: Boolean = true
+) {
     var hasPositioned by remember(state) { mutableStateOf(false) }
-    LaunchedEffect(state, activeIndex, state.mode, lineCount) {
+    LaunchedEffect(state, activeIndex, state.mode, lineCount, smoothScroll) {
         if (!state.isFollowing || lineCount == 0) return@LaunchedEffect
         val target = activeIndex.coerceIn(0, lineCount - 1)
-        if (!hasPositioned) {
+        if (!hasPositioned || !smoothScroll) {
             state.listState.scrollToItem(target)
             hasPositioned = true
         } else {

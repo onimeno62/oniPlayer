@@ -116,5 +116,9 @@ data class PlaybackState(
     val repeatMode: RepeatMode,
     val queue: List<SongEntity>,
     val shuffleType: ShuffleType = ShuffleType.SONGS,
-    val audioSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    val audioSessionId: Int = C.AUDIO_SESSION_ID_UNSET,
+    val loopStartMs: Long? = null,
+    val loopEndMs: Long? = null,
+    val loopEnabled: Boolean = false,
+    val stereoBalance: Float = 0f
 )

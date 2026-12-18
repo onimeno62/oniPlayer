@@ -87,6 +87,13 @@ class MusicRepository(
                 val existingSongsMap = existingSongsList.associateBy { it.id }
                 val existingSongsByPath = existingSongsList.associateBy { it.filePath }
 
+                val scanPrefs = runCatching { com.example.data.preferences.PlayerSettingsStore.current(context) }.getOrNull()
+                val minDurationMs = (scanPrefs?.minScanDurationSeconds ?: 0).coerceAtLeast(0) * 1000L
+                val excludedDirs = scanPrefs?.excludedFolders.orEmpty()
+                    .split(',', '\n', ';')
+                    .map { it.trim().lowercase(java.util.Locale.ROOT).trimEnd('/') }
+                    .filter { it.isNotEmpty() }
+
                 contentResolver.query(uri, projection, selection, null, null)?.use { cursor ->
                     val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
                     val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
@@ -100,6 +107,10 @@ class MusicRepository(
                         if (id.isNullOrBlank()) continue
                         val filePath = if (dataCol >= 0 && !cursor.isNull(dataCol)) cursor.getString(dataCol) else null
                         if (filePath.isNullOrBlank()) continue
+                        val normalizedPath = filePath.lowercase(java.util.Locale.ROOT)
+                        if (excludedDirs.any { dir -> normalizedPath.contains(dir) }) {
+                            continue
+                        }
 
                         val rawTitle = if (titleCol >= 0 && !cursor.isNull(titleCol)) cursor.getString(titleCol) else null
                         val title = rawTitle?.takeIf { it.isNotBlank() } ?: File(filePath).nameWithoutExtension.ifBlank { "Unknown Title" }
@@ -108,6 +119,9 @@ class MusicRepository(
                         val rawAlbum = if (albumCol >= 0 && !cursor.isNull(albumCol)) cursor.getString(albumCol) else null
                         val album = if (rawAlbum.isNullOrBlank() || rawAlbum == "<unknown>") "Unknown Album" else rawAlbum
                         val duration = if (durationCol >= 0 && !cursor.isNull(durationCol)) cursor.getLong(durationCol).coerceAtLeast(0L) else 0L
+                        if (minDurationMs > 0L && duration in 1L until minDurationMs) {
+                            continue
+                        }
 
                         // Known leftover from a rename that couldn't fully clean up its old file yet.
                         // Try an opportunistic delete; either way, never let it re-enter the library.

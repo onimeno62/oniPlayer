@@ -30,7 +30,11 @@ data class PlayerUiState(
     /** Poweramp-style shuffle scope. Only meaningful while [isShuffle] is true. */
     val shuffleType: ShuffleType = ShuffleType.SONGS,
     /** Poweramp-style repeat mode (off / list / song / single song). */
-    val repeatMode: RepeatMode = RepeatMode.ALL
+    val repeatMode: RepeatMode = RepeatMode.ALL,
+    val loopStartMs: Long? = null,
+    val loopEndMs: Long? = null,
+    val loopEnabled: Boolean = false,
+    val sleepTimerMode: com.example.playback.SleepTimerMode = com.example.playback.SleepTimerMode.DURATION
 ) {
     val progressFraction: Float
         get() = if (duration > 0L) (position.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f

@@ -23,6 +23,7 @@ import com.example.ui.widgets.core.OniWidgetPlaybackState
 import com.example.ui.widgets.core.OniWidgetRenderer
 import com.example.ui.widgets.core.WidgetSize
 import com.example.ui.widgets.defaultpack.shared.OniAccentTick
+import com.example.ui.widgets.defaultpack.shared.OniFavoriteControl
 import com.example.ui.widgets.defaultpack.shared.OniLyricFrame
 import com.example.ui.widgets.defaultpack.shared.OniPlaybackDot
 import com.example.ui.widgets.defaultpack.shared.OniPrimaryControl
@@ -153,7 +154,17 @@ class LyricsWidgetRenderer : OniWidgetRenderer {
                 ContextLine(skin, next, emphasis = true, maxLines = 1)
             }
             Spacer(GlanceModifier.defaultWeight())
-            StatusLine(state, skin)
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = GlanceModifier.defaultWeight()) {
+                    StatusLine(state, skin)
+                }
+                if (!state.isBlank) {
+                    OniFavoriteControl(skin, state.isFavorite, target = 34.dp, icon = 16.dp)
+                }
+            }
         }
     }
 
@@ -246,6 +257,7 @@ class LyricsWidgetRenderer : OniWidgetRenderer {
                 Text(
                     when {
                         state.isBlank -> "Ready"
+                        state.isDelayActive -> "Next in ${state.delayCountdownSeconds}s"
                         state.isPlaying -> "Playing"
                         else -> "Paused"
                     },
@@ -253,6 +265,9 @@ class LyricsWidgetRenderer : OniWidgetRenderer {
                     style = OniWidgetType.style(skin, OniWidgetTextRole.Label, OniWidgetVisualSystem.muted(skin)),
                     maxLines = 1
                 )
+                if (!state.isBlank) {
+                    OniFavoriteControl(skin, state.isFavorite, target = 36.dp, icon = 18.dp)
+                }
                 OniSecondaryControl(skin, OniTransport.Previous, 40.dp, 22.dp)
                 OniPrimaryControl(skin, state.isPlaying, 44.dp, OniPrimaryStyle.Tonal)
                 OniSecondaryControl(skin, OniTransport.Next, 40.dp, 22.dp)

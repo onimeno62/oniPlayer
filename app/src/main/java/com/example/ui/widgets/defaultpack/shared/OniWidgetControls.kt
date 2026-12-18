@@ -26,25 +26,29 @@ import androidx.glance.layout.width
 import androidx.glance.unit.ColorProvider
 import com.example.R
 import com.example.ui.theme.OniSkinTokens
+import com.example.playback.RepeatMode
 import com.example.ui.widgets.actions.SkipNextActionCallback
 import com.example.ui.widgets.actions.SkipPreviousActionCallback
+import com.example.ui.widgets.actions.ToggleFavoriteActionCallback
 import com.example.ui.widgets.actions.TogglePlayPauseActionCallback
 import com.example.ui.widgets.actions.ToggleRepeatActionCallback
 import com.example.ui.widgets.actions.ToggleShuffleActionCallback
 import com.example.ui.widgets.skin.OniWidgetVisualSystem
 
-/** Existing widget actions, mapped once. No new actions are introduced here. */
+/** Existing widget actions, mapped once. */
 enum class OniTransport(val icon: Int, val label: String) {
     Previous(R.drawable.ic_skip_previous, "Previous track"),
     Next(R.drawable.ic_skip_next, "Next track"),
     Shuffle(R.drawable.ic_shuffle, "Shuffle"),
-    Repeat(R.drawable.ic_repeat, "Repeat one");
+    Repeat(R.drawable.ic_repeat, "Repeat"),
+    Favorite(R.drawable.ic_favorite, "Favorite");
 
     fun action(): Action = when (this) {
         Previous -> actionRunCallback<SkipPreviousActionCallback>()
         Next -> actionRunCallback<SkipNextActionCallback>()
         Shuffle -> actionRunCallback<ToggleShuffleActionCallback>()
         Repeat -> actionRunCallback<ToggleRepeatActionCallback>()
+        Favorite -> actionRunCallback<ToggleFavoriteActionCallback>()
     }
 }
 
@@ -120,6 +124,88 @@ fun OniSecondaryControl(
             modifier = GlanceModifier.size(icon),
             colorFilter = ColorFilter.tint(ColorProvider(OniWidgetVisualSystem.secondaryControlTint(skin)))
         )
+    }
+}
+
+/** Favorite heart toggle control shared across widgets. */
+@Composable
+fun OniFavoriteControl(
+    skin: OniSkinTokens,
+    isFavorite: Boolean,
+    target: Dp = 36.dp,
+    icon: Dp = 18.dp,
+    onArtwork: Boolean = false
+) {
+    val tint = when {
+        isFavorite -> OniWidgetVisualSystem.primary(skin)
+        onArtwork -> OniWidgetVisualSystem.text(skin)
+        else -> OniWidgetVisualSystem.tertiaryInactiveTint(skin)
+    }
+    Box(
+        modifier = GlanceModifier
+            .size(maxOf(target, OniWidgetVisualSystem.minTouchTarget(skin)))
+            .cornerRadius(target / 2)
+            .then(
+                if (onArtwork) GlanceModifier.background(ColorProvider(OniWidgetVisualSystem.glass(skin)))
+                else GlanceModifier
+            )
+            .clickable(actionRunCallback<ToggleFavoriteActionCallback>()),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            provider = ImageProvider(if (isFavorite) R.drawable.ic_favorite else R.drawable.ic_favorite_border),
+            contentDescription = if (isFavorite) "Remove from favorites" else "Add to favorites",
+            modifier = GlanceModifier.size(icon),
+            colorFilter = ColorFilter.tint(ColorProvider(tint))
+        )
+    }
+}
+
+/**
+ * Multi-state repeat control: reflects OFF, ALL, ONE (accent badge dot + bar), and SINGLE.
+ */
+@Composable
+fun OniRepeatControl(
+    skin: OniSkinTokens,
+    repeatMode: RepeatMode,
+    target: Dp = 36.dp,
+    icon: Dp = 18.dp
+) {
+    val active = repeatMode != RepeatMode.OFF
+    val tint = if (active) {
+        OniWidgetVisualSystem.tertiaryActiveTint(skin)
+    } else {
+        OniWidgetVisualSystem.tertiaryInactiveTint(skin)
+    }
+    val indicatorColor = when (repeatMode) {
+        RepeatMode.ONE -> OniWidgetVisualSystem.secondary(skin)
+        RepeatMode.ALL -> tint
+        RepeatMode.SINGLE -> OniWidgetVisualSystem.muted(skin)
+        RepeatMode.OFF -> Color.Transparent
+    }
+    val indicatorWidth = if (repeatMode == RepeatMode.ONE) 10.dp else 4.dp
+    Box(
+        modifier = GlanceModifier
+            .size(maxOf(target, OniWidgetVisualSystem.minTouchTarget(skin)))
+            .clickable(actionRunCallback<ToggleRepeatActionCallback>()),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(
+                provider = ImageProvider(R.drawable.ic_repeat),
+                contentDescription = repeatMode.label,
+                modifier = GlanceModifier.size(icon),
+                colorFilter = ColorFilter.tint(ColorProvider(tint))
+            )
+            Spacer(GlanceModifier.height(3.dp))
+            Box(
+                modifier = GlanceModifier
+                    .width(indicatorWidth)
+                    .height(4.dp)
+                    .cornerRadius(2.dp)
+                    .background(ColorProvider(indicatorColor))
+            ) {}
+        }
     }
 }
 

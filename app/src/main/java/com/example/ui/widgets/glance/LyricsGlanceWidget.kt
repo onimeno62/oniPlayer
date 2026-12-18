@@ -20,8 +20,8 @@ class LyricsGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val skin = WidgetGlanceHost.resolveSkin(context)
-        val plugin = WidgetGlanceHost.resolvePlugin("oni.lyrics") ?: return
-        val renderer = plugin.createRenderer()
+        val plugin = WidgetGlanceHost.resolvePlugin("oni.lyrics")
+        val renderer = WidgetGlanceHost.createRendererSafely(plugin)
 
         provideContent {
             val widgetState = currentState<Preferences>().toPlaybackState()

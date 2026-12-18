@@ -56,7 +56,10 @@ fun PlayerMenuModal(
     onDeleteClick: () -> Unit,
     onOpenAudioVisualizerPicker: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    loopStartMs: Long? = null,
+    loopEnabled: Boolean = false,
+    onToggleAbLoop: (() -> Unit)? = null
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -223,6 +226,22 @@ fun PlayerMenuModal(
                             modifier = Modifier.weight(1f),
                             onClick = onOpenAudioVisualizerPicker
                         )
+                        if (onToggleAbLoop != null) {
+                            val loopTitle = when {
+                                loopEnabled -> "Clear A–B"
+                                loopStartMs != null -> "Set Point B"
+                                else -> "A–B Loop"
+                            }
+                            TrackMenuActionTile(
+                                icon = Icons.Default.RepeatOn,
+                                title = loopTitle,
+                                iconTint = if (loopEnabled || loopStartMs != null) OniSkin.colors.primary else null,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onDismiss(); onToggleAbLoop() }
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                         TrackMenuActionTile(
                             icon = Icons.Default.DeleteOutline,
                             title = "Delete Track",
@@ -231,7 +250,6 @@ fun PlayerMenuModal(
                             modifier = Modifier.weight(1f),
                             onClick = { onDismiss(); onDeleteClick() }
                         )
-                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }

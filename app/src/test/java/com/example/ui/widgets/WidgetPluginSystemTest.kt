@@ -25,22 +25,25 @@ class WidgetPluginSystemTest {
     @Test
     fun testDefaultWidgetsRegistered() {
         val plugins = OniWidgetRegistry.getAllPlugins()
-        assertEquals(4, plugins.size)
+        assertEquals(5, plugins.size)
 
         val miniPlayer = OniWidgetRegistry.getPlugin("oni.miniplayer")
         val nowPlaying = OniWidgetRegistry.getPlugin("oni.nowplaying")
         val dynamicAlbum = OniWidgetRegistry.getPlugin("oni.dynamicalbum")
         val lyrics = OniWidgetRegistry.getPlugin("oni.lyrics")
+        val compactQueue = OniWidgetRegistry.getPlugin("oni.compactqueue")
 
         assertNotNull(miniPlayer)
         assertNotNull(nowPlaying)
         assertNotNull(dynamicAlbum)
         assertNotNull(lyrics)
+        assertNotNull(compactQueue)
 
         assertEquals("Mini Player", miniPlayer?.name)
         assertEquals("Now Playing", nowPlaying?.name)
         assertEquals("Dynamic Album", dynamicAlbum?.name)
         assertEquals("Lyrics", lyrics?.name)
+        assertEquals("Compact Queue", compactQueue?.name)
     }
 
     @Test
@@ -73,19 +76,20 @@ class WidgetPluginSystemTest {
             lyrics = "[00:10.00] Line 1\n[00:20.00] Line 2\n[00:30.00] Line 3"
         )
 
+        val nextSong = song.copy(id = "test_song_2", title = "Neon Rain", artist = "Oni", isFavorite = true)
         val playbackState = PlaybackState(
-            currentSong = song,
+            currentSong = song.copy(isFavorite = true),
             isPlaying = true,
             positionMs = 25000L,
             durationMs = 200000L,
             bufferedPositionMs = 50000L,
             beatEnergy = 0.5f,
             isPreparing = false,
-            autoNextCountdownSeconds = null,
+            autoNextCountdownSeconds = 7,
             shuffleEnabled = true,
             shuffleMode = com.example.playback.ShuffleMode.RANDOM,
             repeatMode = RepeatMode.ONE,
-            queue = listOf(song)
+            queue = listOf(song.copy(isFavorite = true), nextSong)
         )
 
         val widgetState = WidgetPlaybackStateAdapter.fromPlaybackState(playbackState)
@@ -97,6 +101,15 @@ class WidgetPluginSystemTest {
         assertTrue(widgetState.isPlaying)
         assertTrue(widgetState.isShuffle)
         assertTrue(widgetState.isRepeat)
+        assertEquals(RepeatMode.ONE, widgetState.repeatMode)
+        assertTrue(widgetState.isFavorite)
+        assertEquals(7, widgetState.delayCountdownSeconds)
+        assertTrue(widgetState.isDelayActive)
+        assertEquals(2, widgetState.queuePreview.size)
+        assertTrue(widgetState.queuePreview[0].isCurrent)
+        assertEquals("test_song_1", widgetState.queuePreview[0].songId)
+        assertFalse(widgetState.queuePreview[1].isCurrent)
+        assertEquals("test_song_2", widgetState.queuePreview[1].songId)
         assertTrue(widgetState.hasLyrics)
         assertEquals("Line 2", widgetState.activeLyric)
         assertEquals("Line 1", widgetState.previousLyric)

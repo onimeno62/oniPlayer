@@ -21,9 +21,11 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,9 +35,13 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.entity.SongEntity
+import com.example.data.preferences.LyricsSettingsStore
 import com.example.ui.components.state.OniLoadingState
+import com.example.ui.lyrics.LyricCardShareHelper
 import com.example.ui.lyrics.LyricsHelper
 import com.example.ui.navigation.SettingsNavigator
+import com.example.ui.widgets.updater.WidgetUpdateManager
+import kotlinx.coroutines.launch
 import com.example.ui.player.components.lyrics.CompactLyricsPlayer
 import com.example.ui.player.components.lyrics.LyricsEmptyState
 import com.example.ui.player.components.lyrics.LyricsHeader
@@ -95,6 +101,8 @@ fun PlayerKaraokeDialog(
     val micGain by micEngine.micGain.collectAsStateWithLifecycle()
     val isAudioPassThroughEnabled by micEngine.isAudioPassThroughEnabled.collectAsStateWithLifecycle()
     val pitchStatus by micEngine.pitchStatus.collectAsStateWithLifecycle()
+    val playerSettings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
 
     var activeSurface by remember { mutableStateOf<LyricsSurface?>(null) }
 
@@ -103,8 +111,12 @@ fun PlayerKaraokeDialog(
     var isTranslatingLyrics by remember(song.id) { mutableStateOf(false) }
     var translatedLyricsText by remember(song.id) { mutableStateOf<String?>(null) }
 
-    // Unsaved timing preview (same model as the old Sync Nudge)
+    // Persisted per-song timing offset combined with global LRC offset
     var manualOffsetMs by remember(song.id) { mutableStateOf(0L) }
+    LaunchedEffect(song.id) {
+        manualOffsetMs = runCatching { LyricsSettingsStore.getSongOffsetMs(context, song.id).toLong() }.getOrDefault(0L)
+    }
+    val totalOffsetMs = playerSettings.lyricsGlobalOffsetMs.toLong() + manualOffsetMs
 
     val rawLyrics = song.lyrics ?: ""
     val activeLyricsText = remember(selectedLanguage, translatedLyricsText, rawLyrics) {
@@ -115,7 +127,7 @@ fun PlayerKaraokeDialog(
     val parsedLrc = remember(activeLyricsText) {
         LyricsHelper.parseLrc(activeLyricsText).filter { it.text.isNotBlank() }
     }
-    val effectivePosition = maxOf(0L, currentPosition + manualOffsetMs)
+    val effectivePosition = maxOf(0L, currentPosition + totalOffsetMs)
     val activeLrcIndex = remember(effectivePosition, parsedLrc) {
         LyricsHelper.getActiveLineIndex(parsedLrc, effectivePosition)
     }
@@ -167,7 +179,7 @@ fun PlayerKaraokeDialog(
     val statuses = buildList {
         if (isVocalReductionActive) add(LyricsStatus(Icons.Default.HearingDisabled, "Vocal cut"))
         if (hasTranslation) add(LyricsStatus(Icons.Default.Translate, selectedLanguage))
-        if (manualOffsetMs != 0L) add(LyricsStatus(Icons.Default.Timer, "${formatOffset(manualOffsetMs)} not saved"))
+        if (totalOffsetMs != 0L) add(LyricsStatus(Icons.Default.Timer, "Offset ${formatOffset(totalOffsetMs)}"))
     }
 
     Dialog(
@@ -231,9 +243,9 @@ fun PlayerKaraokeDialog(
                             activeIndex = activeLrcIndex,
                             followState = followState,
                             accentActiveLine = isMicEnabled,
+                            smoothScroll = playerSettings.lyricsSmoothScroll,
                             onLineClick = { line ->
-                                // Seek so the tapped line is active under the current timing preview.
-                                viewModel.seekTo((line.timestampMs - manualOffsetMs).coerceAtLeast(0L))
+                                viewModel.seekTo((line.timestampMs - totalOffsetMs).coerceAtLeast(0L))
                                 followState.resume()
                             }
                         )
@@ -268,7 +280,29 @@ fun PlayerKaraokeDialog(
             onToggleSingAlong = toggleSingAlong,
             onToggleVocalCut = toggleVocalCut,
             onTranslate = { activeSurface = LyricsSurface.Translate },
-            onOpenLyricsSettings = openLyricsSettings
+            onOpenLyricsSettings = openLyricsSettings,
+            onShareCard = {
+                activeSurface = null
+                val linesToShare = if (parsedLrc.isNotEmpty()) {
+                    val start = activeLrcIndex.coerceIn(0, (parsedLrc.size - 1).coerceAtLeast(0))
+                    parsedLrc.subList(start, (start + 4).coerceAtMost(parsedLrc.size)).map { it.text }
+                } else {
+                    activeLyricsText.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(4)
+                }
+                scope.launch {
+                    val intent = LyricCardShareHelper.createShareIntent(
+                        context = context,
+                        song = song,
+                        lines = linesToShare,
+                        style = playerSettings.lyricsCardStyle
+                    )
+                    if (intent != null) {
+                        context.startActivity(intent)
+                    } else {
+                        Toast.makeText(context, "No lyrics available to share", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
         )
 
         LyricsSurface.Search -> ManualSearchDialog(
@@ -291,12 +325,32 @@ fun PlayerKaraokeDialog(
 
         LyricsSurface.AdjustTiming -> LyricsTimingSheet(
             offsetMs = manualOffsetMs,
-            onNudge = { delta -> manualOffsetMs += delta },
-            onReset = { manualOffsetMs = 0L },
+            globalOffsetMs = playerSettings.lyricsGlobalOffsetMs.toLong(),
+            onNudge = { delta -> manualOffsetMs = (manualOffsetMs + delta).coerceIn(-10_000L, 10_000L) },
+            onReset = {
+                manualOffsetMs = 0L
+                scope.launch {
+                    LyricsSettingsStore.setSongOffsetMs(context, song.id, 0)
+                    WidgetUpdateManager.forceRefreshAll(context)
+                }
+            },
+            onSaveSongOffset = {
+                val toSave = manualOffsetMs.toInt()
+                scope.launch {
+                    LyricsSettingsStore.setSongOffsetMs(context, song.id, toSave)
+                    WidgetUpdateManager.forceRefreshAll(context)
+                    Toast.makeText(context, "Song lyric offset saved", Toast.LENGTH_SHORT).show()
+                }
+                activeSurface = null
+            },
             onApply = {
                 viewModel.shiftSongLyricsTiming(song.id, rawLyrics, manualOffsetMs)
                 manualOffsetMs = 0L
-                Toast.makeText(context, "Timing saved", Toast.LENGTH_SHORT).show()
+                scope.launch {
+                    LyricsSettingsStore.setSongOffsetMs(context, song.id, 0)
+                    WidgetUpdateManager.forceRefreshAll(context)
+                }
+                Toast.makeText(context, "LRC timestamps rewritten", Toast.LENGTH_SHORT).show()
                 activeSurface = null
             },
             onDismiss = { activeSurface = null }

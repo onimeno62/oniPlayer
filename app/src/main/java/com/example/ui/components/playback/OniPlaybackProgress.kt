@@ -1,14 +1,20 @@
 package com.example.ui.components.playback
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.ui.player.AudioSpectrumSeekBar
 import com.example.ui.player.DotLineSeekBar
@@ -39,7 +45,10 @@ fun OniPlaybackProgress(
     inactiveTrackColor: Color = OniSkin.colors.outline.copy(alpha = 0.35f),
     thumbColor: Color = Color.White,
     style: SeekBarStyle = SeekBarStyle.SIMPLE,
-    beatEnergy: Float = 0.5f
+    beatEnergy: Float = 0.5f,
+    loopStartMs: Long? = null,
+    loopEndMs: Long? = null,
+    loopEnabled: Boolean = false
 ) {
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
@@ -75,73 +84,117 @@ fun OniPlaybackProgress(
             .fillMaxWidth()
             .height(48.dp)
 
-        when (style) {
-            SeekBarStyle.WAVY -> {
-                WavySeekBar(
-                    progress = displayFraction,
-                    onProgressChange = onFractionSeek,
-                    enabled = seekEnabled,
-                    isPlaying = isPlaying,
-                    activeColor = activeTrackColor,
-                    secondaryColor = secondaryTrackColor,
-                    inactiveColor = inactiveTrackColor,
-                    onDraggingChange = onDraggingChange,
-                    modifier = barModifier
-                )
+        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        Box(modifier = barModifier) {
+            when (style) {
+                SeekBarStyle.WAVY -> {
+                    WavySeekBar(
+                        progress = displayFraction,
+                        onProgressChange = onFractionSeek,
+                        enabled = seekEnabled,
+                        isPlaying = isPlaying,
+                        activeColor = activeTrackColor,
+                        secondaryColor = secondaryTrackColor,
+                        inactiveColor = inactiveTrackColor,
+                        onDraggingChange = onDraggingChange,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                SeekBarStyle.DOT_LINE -> {
+                    DotLineSeekBar(
+                        progress = displayFraction,
+                        onProgressChange = onFractionSeek,
+                        enabled = seekEnabled,
+                        isPlaying = isPlaying,
+                        activeColor = activeTrackColor,
+                        secondaryColor = secondaryTrackColor,
+                        inactiveColor = inactiveTrackColor,
+                        onDraggingChange = onDraggingChange,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                SeekBarStyle.AUDIO_SPECTRUM -> {
+                    AudioSpectrumSeekBar(
+                        progress = displayFraction,
+                        onProgressChange = onFractionSeek,
+                        beatEnergy = beatEnergy,
+                        enabled = seekEnabled,
+                        isPlaying = isPlaying,
+                        activeColor = activeTrackColor,
+                        secondaryColor = secondaryTrackColor,
+                        inactiveColor = inactiveTrackColor,
+                        onDraggingChange = onDraggingChange,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                SeekBarStyle.GLOW_RAIL -> {
+                    GlowRailSeekBar(
+                        progress = displayFraction,
+                        onProgressChange = onFractionSeek,
+                        enabled = seekEnabled,
+                        isPlaying = isPlaying,
+                        activeColor = activeTrackColor,
+                        secondaryColor = secondaryTrackColor,
+                        inactiveColor = inactiveTrackColor,
+                        onDraggingChange = onDraggingChange,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                SeekBarStyle.SIMPLE -> {
+                    ModernSleekSeekBar(
+                        progress = displayFraction,
+                        onProgressChange = onFractionSeek,
+                        enabled = seekEnabled,
+                        isPlaying = isPlaying,
+                        activeColor = activeTrackColor,
+                        secondaryColor = secondaryTrackColor,
+                        inactiveColor = inactiveTrackColor,
+                        thumbColor = thumbColor,
+                        onDraggingChange = onDraggingChange,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
-            SeekBarStyle.DOT_LINE -> {
-                DotLineSeekBar(
-                    progress = displayFraction,
-                    onProgressChange = onFractionSeek,
-                    enabled = seekEnabled,
-                    isPlaying = isPlaying,
-                    activeColor = activeTrackColor,
-                    secondaryColor = secondaryTrackColor,
-                    inactiveColor = inactiveTrackColor,
-                    onDraggingChange = onDraggingChange,
-                    modifier = barModifier
-                )
-            }
-            SeekBarStyle.AUDIO_SPECTRUM -> {
-                AudioSpectrumSeekBar(
-                    progress = displayFraction,
-                    onProgressChange = onFractionSeek,
-                    beatEnergy = beatEnergy,
-                    enabled = seekEnabled,
-                    isPlaying = isPlaying,
-                    activeColor = activeTrackColor,
-                    secondaryColor = secondaryTrackColor,
-                    inactiveColor = inactiveTrackColor,
-                    onDraggingChange = onDraggingChange,
-                    modifier = barModifier
-                )
-            }
-            SeekBarStyle.GLOW_RAIL -> {
-                GlowRailSeekBar(
-                    progress = displayFraction,
-                    onProgressChange = onFractionSeek,
-                    enabled = seekEnabled,
-                    isPlaying = isPlaying,
-                    activeColor = activeTrackColor,
-                    secondaryColor = secondaryTrackColor,
-                    inactiveColor = inactiveTrackColor,
-                    onDraggingChange = onDraggingChange,
-                    modifier = barModifier
-                )
-            }
-            SeekBarStyle.SIMPLE -> {
-                ModernSleekSeekBar(
-                    progress = displayFraction,
-                    onProgressChange = onFractionSeek,
-                    enabled = seekEnabled,
-                    isPlaying = isPlaying,
-                    activeColor = activeTrackColor,
-                    secondaryColor = secondaryTrackColor,
-                    inactiveColor = inactiveTrackColor,
-                    thumbColor = thumbColor,
-                    onDraggingChange = onDraggingChange,
-                    modifier = barModifier
-                )
+
+            if (durationMs > 0L && (loopStartMs != null || loopEndMs != null)) {
+                val loopAccent = secondaryTrackColor
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val inset = 10.dp.toPx()
+                    val usableWidth = (size.width - inset * 2f).coerceAtLeast(1f)
+                    val centerY = size.height / 2f
+                    fun toX(ms: Long): Float {
+                        val frac = (ms.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                        return if (isRtl) size.width - inset - frac * usableWidth else inset + frac * usableWidth
+                    }
+                    val aX = loopStartMs?.let(::toX)
+                    val bX = loopEndMs?.let(::toX)
+                    if (aX != null && bX != null) {
+                        val left = minOf(aX, bX)
+                        val span = kotlin.math.abs(bX - aX).coerceAtLeast(2f)
+                        drawRoundRect(
+                            color = loopAccent.copy(alpha = if (loopEnabled) 0.28f else 0.14f),
+                            topLeft = Offset(left, centerY - 9.dp.toPx()),
+                            size = Size(span, 18.dp.toPx()),
+                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                        )
+                    }
+                    if (aX != null) {
+                        drawRoundRect(
+                            color = loopAccent,
+                            topLeft = Offset(aX - 1.5.dp.toPx(), centerY - 12.dp.toPx()),
+                            size = Size(3.dp.toPx(), 24.dp.toPx()),
+                            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                        )
+                    }
+                    if (bX != null) {
+                        drawRoundRect(
+                            color = loopAccent,
+                            topLeft = Offset(bX - 1.5.dp.toPx(), centerY - 12.dp.toPx()),
+                            size = Size(3.dp.toPx(), 24.dp.toPx()),
+                            cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                        )
+                    }
+                }
             }
         }
 

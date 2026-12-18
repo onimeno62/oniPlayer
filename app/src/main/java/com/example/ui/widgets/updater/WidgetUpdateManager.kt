@@ -6,11 +6,14 @@ import android.util.Log
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
+import com.example.data.preferences.LyricsSettingsStore
+import com.example.data.preferences.PlayerSettingsStore
 import com.example.playback.OniAudioEngine
 import com.example.playback.PlaybackState
 import com.example.playback.RepeatMode
 import com.example.ui.widgets.core.OniWidgetPlaybackState
 import com.example.ui.widgets.glance.CompactPlayerGlanceWidget
+import com.example.ui.widgets.glance.CompactQueueGlanceWidget
 import com.example.ui.widgets.glance.DynamicAlbumGlanceWidget
 import com.example.ui.widgets.glance.LyricsGlanceWidget
 import com.example.ui.widgets.glance.NowPlayingGlanceWidget
@@ -22,7 +25,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -36,9 +38,9 @@ import kotlinx.coroutines.sync.withLock
  */
 object WidgetUpdateManager {
     private const val TAG = "OniWidgetUpdates"
-    private const val FORCED_DEBOUNCE_MS = 150L
+    private const val FORCED_DEBOUNCE_MS = 120L
     private const val NORMAL_DEBOUNCE_MS = 350L
-    private const val FOLLOW_UP_DELAY_MS = 500L
+    private const val FOLLOW_UP_DELAY_MS = 450L
 
     private val scope = CoroutineScope(Dispatchers.IO + Job())
     private val updateMutex = Mutex()
@@ -56,7 +58,10 @@ object WidgetUpdateManager {
     private var lastSongId: String? = null
     private var lastIsPlaying: Boolean? = null
     private var lastShuffle: Boolean? = null
-    private var lastRepeat: Boolean? = null
+    private var lastRepeatMode: RepeatMode? = null
+    private var lastIsFavorite: Boolean? = null
+    private var lastDelayCountdown: Int? = null
+    private var lastQueueSignature: String? = null
     private var lastPositionMs: Long = Long.MIN_VALUE
     private var lastPlayerPublishedPositionMs: Long = Long.MIN_VALUE
     private var lastLyricsPublishedPositionMs: Long = Long.MIN_VALUE
@@ -66,9 +71,9 @@ object WidgetUpdateManager {
         settingsContext = context.applicationContext
         settingsJob = scope.launch {
             WidgetSettingsStore.settings(context.applicationContext).collect { next ->
-                val wasEnabled = settings.widgetsEnabled
+                val changed = settings != next
                 settings = next
-                if (!wasEnabled && next.widgetsEnabled) {
+                if (changed && next.widgetsEnabled) {
                     requestUpdate(
                         context = context.applicationContext,
                         force = true,
@@ -86,19 +91,29 @@ object WidgetUpdateManager {
         ensureSettings(context)
         if (!settings.widgetsEnabled) return
 
-        val songChanged = state.currentSong?.id != lastSongId
+        val song = state.currentSong
+        val songChanged = song?.id != lastSongId
         val playStateChanged = state.isPlaying != lastIsPlaying
         val shuffleChanged = state.shuffleEnabled != lastShuffle
-        val repeatChanged = (state.repeatMode == RepeatMode.ONE) != lastRepeat
+        val repeatChanged = state.repeatMode != lastRepeatMode
+        val favoriteChanged = (song?.isFavorite ?: false) != lastIsFavorite
+        val delayChanged = state.autoNextCountdownSeconds != lastDelayCountdown
+        val queueSig = state.queue.take(8).joinToString(",") { it.id }
+        val queueChanged = queueSig != lastQueueSignature
         val positionChanged = state.positionMs != lastPositionMs
 
-        lastSongId = state.currentSong?.id
+        lastSongId = song?.id
         lastIsPlaying = state.isPlaying
         lastShuffle = state.shuffleEnabled
-        lastRepeat = state.repeatMode == RepeatMode.ONE
+        lastRepeatMode = state.repeatMode
+        lastIsFavorite = song?.isFavorite ?: false
+        lastDelayCountdown = state.autoNextCountdownSeconds
+        lastQueueSignature = queueSig
         lastPositionMs = state.positionMs
 
-        if (songChanged || playStateChanged || shuffleChanged || repeatChanged) {
+        if (songChanged || playStateChanged || shuffleChanged || repeatChanged ||
+            favoriteChanged || delayChanged || queueChanged
+        ) {
             requestUpdate(
                 context = context.applicationContext,
                 force = true,
@@ -156,6 +171,14 @@ object WidgetUpdateManager {
         )
     }
 
+    /** Publishes an immediate snapshot across all enabled widgets (used by manual refresh button). */
+    suspend fun forceRefreshAll(context: Context) {
+        ensureSettings(context)
+        val appContext = context.applicationContext
+        settings = WidgetSettingsStore.current(appContext)
+        publishNow(appContext, player = true, lyrics = settings.lyricsEnabled)
+    }
+
     fun cancel() {
         pendingUpdateJob?.cancel()
         followUpJob?.cancel()
@@ -183,8 +206,6 @@ object WidgetUpdateManager {
                 publishPending(context.applicationContext)
             }
         } else if (pendingUpdateJob?.isActive != true) {
-            // Keep one trailing update alive. Playback can emit more frequently than
-            // the widget refresh interval; restarting this delay would starve updates.
             pendingUpdateJob = scope.launch {
                 delay(NORMAL_DEBOUNCE_MS)
                 publishPending(context.applicationContext)
@@ -222,8 +243,16 @@ object WidgetUpdateManager {
     ) {
         updateMutex.withLock {
             if (!settings.widgetsEnabled) return@withLock
+            val playback = OniAudioEngine.getInstance(context).state.value
+            val globalOffset = runCatching {
+                PlayerSettingsStore.current(context).lyricsGlobalOffsetMs
+            }.getOrDefault(0)
+            val songOffset = runCatching {
+                LyricsSettingsStore.getSongOffsetMs(context, playback.currentSong?.id)
+            }.getOrDefault(0)
             val widgetState = WidgetPlaybackStateAdapter.fromPlaybackState(
-                OniAudioEngine.getInstance(context).state.value
+                playback,
+                lyricOffsetMs = globalOffset + songOffset
             )
             val startedAt = SystemClock.elapsedRealtime()
 
@@ -232,39 +261,22 @@ object WidgetUpdateManager {
 
                 if (player) {
                     if (settings.nowPlayingEnabled) {
-                        publishForProvider(
-                            manager,
-                            context,
-                            NowPlayingGlanceWidget::class.java,
-                            widgetState
-                        )
+                        publishForProvider(manager, context, NowPlayingGlanceWidget::class.java, widgetState)
                     }
                     if (settings.miniPlayerEnabled) {
-                        publishForProvider(
-                            manager,
-                            context,
-                            CompactPlayerGlanceWidget::class.java,
-                            widgetState
-                        )
+                        publishForProvider(manager, context, CompactPlayerGlanceWidget::class.java, widgetState)
                     }
                     if (settings.dynamicAlbumEnabled) {
-                        publishForProvider(
-                            manager,
-                            context,
-                            DynamicAlbumGlanceWidget::class.java,
-                            widgetState
-                        )
+                        publishForProvider(manager, context, DynamicAlbumGlanceWidget::class.java, widgetState)
+                    }
+                    if (settings.compactQueueEnabled) {
+                        publishForProvider(manager, context, CompactQueueGlanceWidget::class.java, widgetState)
                     }
                     lastPlayerPublishedPositionMs = widgetState.positionMs
                 }
 
                 if (lyrics && settings.lyricsEnabled) {
-                    publishForProvider(
-                        manager,
-                        context,
-                        LyricsGlanceWidget::class.java,
-                        widgetState
-                    )
+                    publishForProvider(manager, context, LyricsGlanceWidget::class.java, widgetState)
                     lastLyricsPublishedPositionMs = widgetState.positionMs
                 }
 
@@ -301,6 +313,8 @@ object WidgetUpdateManager {
                     LyricsGlanceWidget().update(context, glanceId)
                 DynamicAlbumGlanceWidget::class.java ->
                     DynamicAlbumGlanceWidget().update(context, glanceId)
+                CompactQueueGlanceWidget::class.java ->
+                    CompactQueueGlanceWidget().update(context, glanceId)
                 else -> Unit
             }
         }

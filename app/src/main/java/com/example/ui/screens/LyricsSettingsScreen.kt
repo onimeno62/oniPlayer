@@ -29,6 +29,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.preferences.LyricsAlignment
 import com.example.data.preferences.LyricsAppearance
@@ -77,7 +80,18 @@ fun LyricsSettingsScreen(
     val isAutoDownloadLyrics by viewModel.isAutoDownloadEnabled.collectAsStateWithLifecycle()
     val isAutoDownloadWifiOnly by viewModel.isAutoDownloadWifiOnly.collectAsStateWithLifecycle()
     val appearance by rememberLyricsAppearance()
-    val canDrawOverlays = Settings.canDrawOverlays(context)
+    val playerSettings by rememberPlayerSettings()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var canDrawOverlays by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                canDrawOverlays = Settings.canDrawOverlays(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     fun updateAppearance(transform: (LyricsAppearance) -> LyricsAppearance) {
         scope.launch { LyricsSettingsStore.update(appContext, transform) }
@@ -165,6 +179,66 @@ fun LyricsSettingsScreen(
                     onClick = { scope.launch { LyricsSettingsStore.reset(appContext) } },
                     testTag = "setting_lyrics_reset_appearance"
                 )
+            }
+        }
+
+        item {
+            SettingSection(
+                title = "Timing & sharing",
+                description = "Global LRC sync offset, scroll smoothing, and default card share style."
+            ) {
+                SliderSettingRow(
+                    title = "Global lyric timing offset",
+                    value = playerSettings.lyricsGlobalOffsetMs.toFloat().coerceIn(-3000f, 3000f),
+                    onValueChange = {
+                        val snapped = (it / 50f).roundToInt() * 50
+                        PlayerSettingsStore.update(appContext, PlayerSettingsStore.LYRICS_GLOBAL_OFFSET_MS, snapped)
+                    },
+                    valueRange = -3000f..3000f,
+                    valueFormatter = { v ->
+                        val ms = v.roundToInt()
+                        when {
+                            ms == 0 -> "0 ms"
+                            ms > 0 -> "+$ms ms"
+                            else -> "$ms ms"
+                        }
+                    },
+                    testTag = "setting_lyrics_global_offset"
+                )
+                SettingsChoiceRow(
+                    title = "Quick nudge",
+                    options = listOf("-250ms", "-50ms", "Reset", "+50ms", "+250ms"),
+                    selectedIndex = if (playerSettings.lyricsGlobalOffsetMs == 0) 2 else -1,
+                    onSelect = { idx ->
+                        val next = when (idx) {
+                            0 -> playerSettings.lyricsGlobalOffsetMs - 250
+                            1 -> playerSettings.lyricsGlobalOffsetMs - 50
+                            2 -> 0
+                            3 -> playerSettings.lyricsGlobalOffsetMs + 50
+                            else -> playerSettings.lyricsGlobalOffsetMs + 250
+                        }.coerceIn(-10_000, 10_000)
+                        PlayerSettingsStore.update(appContext, PlayerSettingsStore.LYRICS_GLOBAL_OFFSET_MS, next)
+                    },
+                    testTag = "setting_lyrics_offset_nudge"
+                )
+                SettingDivider()
+                SwitchSettingRow(
+                    title = "Smooth auto-scroll",
+                    description = "Ease smoothly to each new line instead of snapping immediately.",
+                    checked = playerSettings.lyricsSmoothScroll,
+                    onCheckedChange = { PlayerSettingsStore.update(appContext, PlayerSettingsStore.LYRICS_SMOOTH_SCROLL, it) },
+                    testTag = "setting_lyrics_smooth_scroll"
+                )
+                SettingDivider()
+                SettingsChoiceRow(
+                    title = "Share card style",
+                    description = "Visual theme used when sharing lyric lines as an image card.",
+                    options = listOf("Artwork Blur", "Minimal", "AMOLED"),
+                    selectedIndex = playerSettings.lyricsCardStyle.coerceIn(0, 2),
+                    onSelect = { PlayerSettingsStore.update(appContext, PlayerSettingsStore.LYRICS_CARD_STYLE, it) },
+                    testTag = "setting_lyrics_card_style"
+                )
+                SettingsNote("Per-song timing offsets can also be adjusted right from the Player lyrics sheet without shifting other tracks.")
             }
         }
 

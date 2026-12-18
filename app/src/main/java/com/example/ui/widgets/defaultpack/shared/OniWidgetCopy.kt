@@ -31,6 +31,7 @@ object OniWidgetCopy {
     /** Metadata line that also carries paused state in text, not colour alone. */
     fun statusMeta(state: OniWidgetPlaybackState): String = when {
         state.isBlank -> "oniPlayer"
+        state.isDelayActive -> "Next in ${state.delayCountdownSeconds}s · ${state.title}"
         state.isPlaying -> "${state.title} · ${state.artist}"
         else -> "Paused · ${state.title}"
     }

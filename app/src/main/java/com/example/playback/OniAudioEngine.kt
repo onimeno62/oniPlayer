@@ -122,6 +122,10 @@ class OniAudioEngine private constructor(context: Context) {
         client.resume()
     }
 
+    fun togglePlayPause() {
+        client.togglePlayPause()
+    }
+
     fun stop() {
         client.stop()
     }
@@ -140,6 +144,18 @@ class OniAudioEngine private constructor(context: Context) {
 
     fun setCrossfadeDuration(seconds: Int) {
         client.setCrossfadeDuration(seconds)
+    }
+
+    fun setAbLoop(startMs: Long?, endMs: Long?, enabled: Boolean) {
+        client.setAbLoop(startMs, endMs, enabled)
+    }
+
+    fun clearAbLoop() {
+        client.clearAbLoop()
+    }
+
+    fun setSleepFadeVolume(multiplier: Float) {
+        client.setSleepFadeVolume(multiplier)
     }
 
     fun release() {

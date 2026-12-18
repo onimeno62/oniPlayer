@@ -21,9 +21,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.imageLoader
+import com.example.data.preferences.LyricsSettingsStore
 import com.example.data.preferences.PlayerSettingsStore
 import com.example.ui.theme.OniSkin
 import com.example.ui.viewmodel.MusicPlayerViewModel
+import com.example.ui.widgets.settings.WidgetSettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,18 +54,47 @@ fun StorageSettingsScreen(
     val totalDurationMs = remember(songs) { songs.sumOf { it.duration } }
     val formattedDuration = remember(totalDurationMs) { formatDuration(totalDurationMs) }
 
-    var refreshKey by remember { mutableIntStateOf(0) }
-    var cacheBytes by remember { mutableStateOf(-1L) }
-    var clearing by remember { mutableStateOf(false) }
-    LaunchedEffect(refreshKey) {
-        cacheBytes = withContext(Dispatchers.IO) {
-            settingsDirSize(context.cacheDir) + settingsDirSize(context.externalCacheDir)
+    val losslessCount = remember(songs) {
+        songs.count { s ->
+            val p = s.filePath.lowercase(Locale.US)
+            val f = s.format.lowercase(Locale.US)
+            f in setOf("flac", "wav", "alac", "aiff", "dsf", "dff", "ape") ||
+                p.endsWith(".flac") || p.endsWith(".wav") || p.endsWith(".alac")
         }
     }
+    val missingArtCount = remember(songs) { songs.count { it.albumArtUri.isNullOrBlank() } }
+    val missingLyricsCount = remember(songs) { songs.count { it.lyrics.isNullOrBlank() } }
+
+    var refreshKey by remember { mutableIntStateOf(0) }
+    var imageCacheBytes by remember { mutableStateOf(-1L) }
+    var lyricsCacheBytes by remember { mutableStateOf(-1L) }
+    var otherCacheBytes by remember { mutableStateOf(-1L) }
+    var dbBytes by remember { mutableStateOf(-1L) }
+    var clearing by remember { mutableStateOf(false) }
+    var cleaningOrphans by remember { mutableStateOf(false) }
+    var compactingDb by remember { mutableStateOf(false) }
+    LaunchedEffect(refreshKey) {
+        withContext(Dispatchers.IO) {
+            val imgDir = File(context.cacheDir, "image_cache")
+            val sharedLyricsDir = File(context.cacheDir, "shared_lyrics")
+            val httpDir = File(context.cacheDir, "http_cache")
+            val imgBytes = settingsDirSize(imgDir)
+            val lyrBytes = settingsDirSize(sharedLyricsDir) + settingsDirSize(httpDir)
+            val totalCache = settingsDirSize(context.cacheDir) + settingsDirSize(context.externalCacheDir)
+            val dbSize = runCatching {
+                context.databaseList().sumOf { name -> context.getDatabasePath(name)?.length() ?: 0L }
+            }.getOrDefault(0L)
+            imageCacheBytes = imgBytes
+            lyricsCacheBytes = lyrBytes
+            otherCacheBytes = (totalCache - imgBytes - lyrBytes).coerceAtLeast(0L)
+            dbBytes = dbSize
+        }
+    }
+    val totalCacheBytes = if (imageCacheBytes < 0 || lyricsCacheBytes < 0 || otherCacheBytes < 0) -1L else imageCacheBytes + lyricsCacheBytes + otherCacheBytes
 
     SettingsPage(
         title = "Storage & Cache",
-        subtitle = "Library stats and temporary files",
+        subtitle = "Library health, categorized cache usage, and cleanup",
         onBack = onBack,
         backButtonTestTag = "storage_back_button"
     ) {
@@ -73,6 +104,12 @@ fun StorageSettingsScreen(
                 SettingDivider()
                 SettingsInfoRow("Total listening time", formattedDuration)
                 SettingDivider()
+                SettingsInfoRow("Lossless / Lossy", "$losslessCount / ${(songs.size - losslessCount).coerceAtLeast(0)}")
+                SettingDivider()
+                SettingsInfoRow("Missing artwork", "$missingArtCount")
+                SettingDivider()
+                SettingsInfoRow("Missing lyrics", "$missingLyricsCount")
+                SettingDivider()
                 SettingsInfoRow("Playlists", "${playlists.size}")
                 SettingDivider()
                 SettingsInfoRow("Equalizer presets", "${presets.size}")
@@ -80,13 +117,54 @@ fun StorageSettingsScreen(
         }
         item {
             SettingSection(
-                title = "Cache",
-                description = "Artwork thumbnails and temporary files. Safe to clear; they are rebuilt when needed."
+                title = "Storage breakdown",
+                description = "Artwork thumbnails, shared/lyrics cache, temp files, and local library database."
             ) {
-                SettingsInfoRow("Cache size", if (cacheBytes < 0) "Calculating…" else formatSettingsBytes(cacheBytes))
+                SettingsInfoRow("Artwork thumbnails", if (imageCacheBytes < 0) "Calculating…" else formatSettingsBytes(imageCacheBytes))
+                SettingDivider()
+                SettingsInfoRow("Lyrics & metadata cache", if (lyricsCacheBytes < 0) "Calculating…" else formatSettingsBytes(lyricsCacheBytes))
+                SettingDivider()
+                SettingsInfoRow("Other temp cache", if (otherCacheBytes < 0) "Calculating…" else formatSettingsBytes(otherCacheBytes))
+                SettingDivider()
+                SettingsInfoRow("Total cache", if (totalCacheBytes < 0) "Calculating…" else formatSettingsBytes(totalCacheBytes))
+                SettingDivider()
+                SettingsInfoRow("Library database (healthy)", if (dbBytes < 0) "Calculating…" else formatSettingsBytes(dbBytes))
                 SettingDivider()
                 SettingsActionRow(
-                    title = if (clearing) "Clearing…" else "Clear cache",
+                    title = if (cleaningOrphans) "Cleaning thumbnails…" else "Clean orphaned thumbnails",
+                    description = "Removes stale artwork and temporary shared lyric cards older than 7 days.",
+                    icon = Icons.Default.CleaningServices,
+                    showChevron = false,
+                    enabled = !cleaningOrphans && !clearing,
+                    onClick = {
+                        cleaningOrphans = true
+                        scope.launch {
+                            val freedBytes = withContext(Dispatchers.IO) {
+                                val cutoff = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
+                                var freed = 0L
+                                listOf(
+                                    File(context.cacheDir, "image_cache"),
+                                    File(context.cacheDir, "shared_lyrics")
+                                ).forEach { dir ->
+                                    if (dir.exists()) {
+                                        dir.walkBottomUp().filter { it.isFile && it.lastModified() < cutoff }.forEach { f ->
+                                            val len = f.length()
+                                            if (runCatching { f.delete() }.getOrDefault(false)) freed += len
+                                        }
+                                    }
+                                }
+                                freed
+                            }
+                            cleaningOrphans = false
+                            refreshKey++
+                            context.settingsToast("Freed ${formatSettingsBytes(freedBytes)}")
+                        }
+                    },
+                    testTag = "setting_clean_orphan_thumbnails"
+                )
+                SettingDivider()
+                SettingsActionRow(
+                    title = if (clearing) "Clearing…" else "Clear artwork & temp cache",
                     description = "Frees space without touching your music, playlists or settings.",
                     icon = Icons.Default.DeleteSweep,
                     showChevron = false,
@@ -105,6 +183,29 @@ fun StorageSettingsScreen(
                         }
                     },
                     testTag = "setting_clear_cache"
+                )
+                SettingDivider()
+                SettingsActionRow(
+                    title = if (compactingDb) "Compacting database…" else "Compact library database",
+                    description = "Runs SQLite VACUUM to reclaim unused space and keep queries fast.",
+                    icon = Icons.Default.Compress,
+                    showChevron = false,
+                    enabled = !compactingDb,
+                    onClick = {
+                        compactingDb = true
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    com.example.data.database.OniDatabase.getDatabase(context)
+                                        .openHelper.writableDatabase.execSQL("VACUUM")
+                                }.isSuccess
+                            }
+                            compactingDb = false
+                            refreshKey++
+                            context.settingsToast(if (ok) "Database compacted" else "Database compact skipped")
+                        }
+                    },
+                    testTag = "setting_compact_db"
                 )
             }
         }
@@ -152,6 +253,13 @@ fun BackupSettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirmReset by remember { mutableStateOf(false) }
+    var restoreSettings by rememberSaveable { mutableStateOf(true) }
+    var restoreAppearance by rememberSaveable { mutableStateOf(true) }
+    var restoreLyrics by rememberSaveable { mutableStateOf(true) }
+    var restoreWidgets by rememberSaveable { mutableStateOf(true) }
+    var restorePresets by rememberSaveable { mutableStateOf(true) }
+    var restorePlaylists by rememberSaveable { mutableStateOf(true) }
+    var lastReport by remember { mutableStateOf<String?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -159,9 +267,29 @@ fun BackupSettingsScreen(
             val result = runCatching {
                 val root = JSONObject()
                 root.put("format", "oniPlayer-backup")
-                root.put("version", 1)
+                root.put("version", 2)
                 root.put("createdAt", System.currentTimeMillis())
                 root.put("playerSettings", PlayerSettingsStore.exportJson(context))
+                root.put("appearanceSettings", viewModel.exportAppearanceJson())
+                root.put("lyricsSettings", LyricsSettingsStore.exportJson(context))
+                root.put("widgetSettings", WidgetSettingsStore.exportJson(context))
+
+                val presetArray = JSONArray()
+                viewModel.allPresets.value.filter { it.isCustom }.forEach { p ->
+                    presetArray.put(
+                        JSONObject()
+                            .put("name", p.name)
+                            .put("band60Hz", p.band60Hz.toDouble())
+                            .put("band230Hz", p.band230Hz.toDouble())
+                            .put("band910Hz", p.band910Hz.toDouble())
+                            .put("band4kHz", p.band4kHz.toDouble())
+                            .put("band14kHz", p.band14kHz.toDouble())
+                            .put("bassBoost", p.bassBoost.toDouble())
+                            .put("virtualizer", p.virtualizer.toDouble())
+                    )
+                }
+                root.put("equalizerPresets", presetArray)
+
                 val playlistArray = JSONArray()
                 viewModel.allPlaylists.value.forEach { playlist ->
                     playlistArray.put(
@@ -171,12 +299,16 @@ fun BackupSettingsScreen(
                     )
                 }
                 root.put("playlists", playlistArray)
+
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { it.write(root.toString(2).toByteArray()) }
                         ?: error("Cannot open file")
                 }
+                "Exported full v2 backup (${presetArray.length()} custom EQ presets, ${playlistArray.length()} playlists)"
             }
-            context.settingsToast(if (result.isSuccess) "Backup saved" else "Backup failed")
+            val msg = result.getOrElse { "Backup failed: ${it.message ?: "error"}" }
+            lastReport = msg
+            context.settingsToast(if (result.isSuccess) "Full backup saved" else "Backup failed")
         }
     }
 
@@ -189,44 +321,100 @@ fun BackupSettingsScreen(
                 }
                 val root = JSONObject(text)
                 require(root.optString("format") == "oniPlayer-backup") { "Not an oniPlayer backup" }
-                root.optJSONObject("playerSettings")?.let { PlayerSettingsStore.importJson(context, it) }
-                val existing = viewModel.allPlaylists.value.map { it.name }.toSet()
-                var restored = 0
-                val array = root.optJSONArray("playlists") ?: JSONArray()
-                for (i in 0 until array.length()) {
-                    val item = array.optJSONObject(i) ?: continue
-                    val name = item.optString("name").takeIf { it.isNotBlank() } ?: continue
-                    if (name in existing) continue
-                    val idsArray = item.optJSONArray("songIds") ?: JSONArray()
-                    val ids = List(idsArray.length()) { idsArray.get(it).toString() }
-                    viewModel.createPlaylist(name, ids)
-                    restored++
+                val parts = mutableListOf<String>()
+
+                if (restoreSettings) {
+                    root.optJSONObject("playerSettings")?.let {
+                        PlayerSettingsStore.importJson(context, it)
+                        parts.add("playback/audio")
+                    }
                 }
-                restored
+                if (restoreAppearance) {
+                    root.optJSONObject("appearanceSettings")?.let {
+                        viewModel.importAppearanceJson(it)
+                        parts.add("appearance")
+                    }
+                }
+                if (restoreLyrics) {
+                    root.optJSONObject("lyricsSettings")?.let {
+                        LyricsSettingsStore.importJson(context, it)
+                        parts.add("lyrics")
+                    }
+                }
+                if (restoreWidgets) {
+                    root.optJSONObject("widgetSettings")?.let {
+                        WidgetSettingsStore.importJson(context, it)
+                        com.example.ui.widgets.updater.WidgetUpdateManager.requestWithFollowUp(context)
+                        parts.add("widgets")
+                    }
+                }
+                if (restorePresets) {
+                    val presetArray = root.optJSONArray("equalizerPresets") ?: JSONArray()
+                    val existingNames = viewModel.allPresets.value.map { it.name }.toSet()
+                    var addedPresets = 0
+                    for (i in 0 until presetArray.length()) {
+                        val obj = presetArray.optJSONObject(i) ?: continue
+                        val name = obj.optString("name").takeIf { it.isNotBlank() } ?: continue
+                        if (name in existingNames) continue
+                        viewModel.importCustomPreset(
+                            name = name,
+                            b60 = obj.optDouble("band60Hz", 0.0).toFloat(),
+                            b230 = obj.optDouble("band230Hz", 0.0).toFloat(),
+                            b910 = obj.optDouble("band910Hz", 0.0).toFloat(),
+                            b4k = obj.optDouble("band4kHz", 0.0).toFloat(),
+                            b14k = obj.optDouble("band14kHz", 0.0).toFloat(),
+                            bass = obj.optDouble("bassBoost", 0.0).toFloat(),
+                            virt = obj.optDouble("virtualizer", 0.0).toFloat()
+                        )
+                        addedPresets++
+                    }
+                    if (addedPresets > 0) parts.add("$addedPresets EQ preset(s)")
+                }
+                var missingSongs = 0
+                if (restorePlaylists) {
+                    val availableIds = viewModel.allSongs.value.map { it.id }.toSet()
+                    val existing = viewModel.allPlaylists.value.map { it.name }.toSet()
+                    var restored = 0
+                    val array = root.optJSONArray("playlists") ?: JSONArray()
+                    for (i in 0 until array.length()) {
+                        val item = array.optJSONObject(i) ?: continue
+                        val name = item.optString("name").takeIf { it.isNotBlank() } ?: continue
+                        if (name in existing) continue
+                        val idsArray = item.optJSONArray("songIds") ?: JSONArray()
+                        val ids = List(idsArray.length()) { idsArray.get(it).toString() }
+                        val presentIds = if (availableIds.isNotEmpty()) ids.filter { it in availableIds } else ids
+                        missingSongs += (ids.size - presentIds.size).coerceAtLeast(0)
+                        viewModel.createPlaylist(name, presentIds)
+                        restored++
+                    }
+                    if (restored > 0) parts.add("$restored playlist(s)")
+                }
+                val summary = if (parts.isEmpty()) "Nothing new to restore" else "Restored ${parts.joinToString(", ")}"
+                if (missingSongs > 0) "$summary ($missingSongs track reference(s) missing on device)" else summary
             }
-            context.settingsToast(
-                result.fold(
-                    onSuccess = { "Restored settings and $it playlist(s)" },
-                    onFailure = { "Restore failed: ${it.message ?: "invalid file"}" }
-                )
+            val msg = result.fold(
+                onSuccess = { it },
+                onFailure = { "Restore failed: ${it.message ?: "invalid file"}" }
             )
+            lastReport = msg
+            context.settingsToast(msg)
         }
     }
 
     SettingsPage(
         title = "Backup & Reset",
-        subtitle = "Move your setup to a new phone or start fresh",
+        subtitle = "Full v2 snapshots including appearance, lyrics, widgets, EQ presets, and playlists",
         onBack = onBack,
         backButtonTestTag = "backup_back_button"
     ) {
         item {
             SettingSection(
                 title = "Backup",
-                description = "Saves player settings and playlists to a JSON file you choose."
+                description = "Saves every setting store, custom EQ presets, lyric offsets, widget toggles, and playlists to JSON."
             ) {
                 SettingsActionRow(
-                    title = "Create backup",
-                    description = "Export to Downloads, Drive or any folder.",
+                    title = "Create full backup",
+                    description = "Export a versioned snapshot to Downloads, Drive, or any folder.",
                     icon = Icons.Default.Backup,
                     onClick = {
                         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
@@ -237,18 +425,39 @@ fun BackupSettingsScreen(
                 SettingDivider()
                 SettingsActionRow(
                     title = "Restore from backup",
-                    description = "Existing playlists with the same name are kept.",
+                    description = "Supports both v2 full snapshots and legacy v1 files.",
                     icon = Icons.Default.Restore,
                     onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                     testTag = "setting_backup_import"
                 )
+                if (lastReport != null) {
+                    SettingsNote(lastReport!!)
+                }
             }
         }
         item {
-            SettingSection(title = "Reset", description = "Your music, playlists and lyrics are never deleted.") {
+            SettingSection(
+                title = "Selective restore options",
+                description = "Choose which sections are applied when restoring a backup."
+            ) {
+                SwitchSettingRow(title = "Playback & audio settings", description = "Speed, crossfade curves, balance, ReplayGain, and filters.", checked = restoreSettings, onCheckedChange = { restoreSettings = it }, testTag = "restore_opt_playback")
+                SettingDivider()
+                SwitchSettingRow(title = "Appearance & theme", description = "Theme, accent, glass, seek bar style, visualizer, and layout.", checked = restoreAppearance, onCheckedChange = { restoreAppearance = it }, testTag = "restore_opt_appearance")
+                SettingDivider()
+                SwitchSettingRow(title = "Lyrics settings & offsets", description = "Appearance, alignment, and per-song timing offsets.", checked = restoreLyrics, onCheckedChange = { restoreLyrics = it }, testTag = "restore_opt_lyrics")
+                SettingDivider()
+                SwitchSettingRow(title = "Widgets configuration", description = "Enabled widget families and refresh intervals.", checked = restoreWidgets, onCheckedChange = { restoreWidgets = it }, testTag = "restore_opt_widgets")
+                SettingDivider()
+                SwitchSettingRow(title = "Custom EQ presets", description = "Adds custom presets without overwriting existing ones.", checked = restorePresets, onCheckedChange = { restorePresets = it }, testTag = "restore_opt_presets")
+                SettingDivider()
+                SwitchSettingRow(title = "Playlists", description = "Reports any track references missing from this device.", checked = restorePlaylists, onCheckedChange = { restorePlaylists = it }, testTag = "restore_opt_playlists")
+            }
+        }
+        item {
+            SettingSection(title = "Reset", description = "Your music files and playlists are never deleted.") {
                 SettingsActionRow(
                     title = "Reset appearance",
-                    description = "Theme, accent, glass and corner settings back to default.",
+                    description = "Theme, accent, glass, corner, and seek bar settings back to default.",
                     icon = Icons.Default.Palette,
                     showChevron = false,
                     onClick = {
@@ -260,7 +469,7 @@ fun BackupSettingsScreen(
                 SettingDivider()
                 SettingsActionRow(
                     title = "Reset all settings",
-                    description = "Playback, audio, interaction and appearance.",
+                    description = "Playback, transitions, audio, lyrics, widgets, interaction, and appearance.",
                     icon = Icons.Default.RestartAlt,
                     destructive = true,
                     showChevron = false,
@@ -276,13 +485,17 @@ fun BackupSettingsScreen(
             onDismissRequest = { confirmReset = false },
             containerColor = OniSkin.colors.surface,
             title = { Text("Reset all settings?", color = OniSkin.colors.textPrimary) },
-            text = { Text("Playback, audio, interaction and appearance settings go back to default. Your library stays untouched.", color = OniSkin.colors.textSecondary) },
+            text = { Text("Playback, audio, transitions, lyrics appearance/offsets, widgets, interaction, and appearance settings will return to default. Your music and playlists stay untouched.", color = OniSkin.colors.textSecondary) },
             confirmButton = {
                 TextButton(onClick = {
                     confirmReset = false
                     scope.launch {
                         runCatching { PlayerSettingsStore.resetAll(context) }
+                        runCatching { LyricsSettingsStore.reset(context) }
+                        runCatching { WidgetSettingsStore.reset(context) }
+                        runCatching { viewModel.resetTransitionAndMetadataPreferences() }
                         viewModel.resetAppearancePreferences()
+                        com.example.ui.widgets.updater.WidgetUpdateManager.requestWithFollowUp(context)
                         context.settingsToast("All settings reset")
                     }
                 }) { Text("Reset", color = OniSkin.colors.error) }
@@ -363,7 +576,33 @@ fun InteractionSettingsScreen(
             }
         }
         item {
-            SettingSection(title = "Gestures", description = "Shortcuts available in the player and library.") {
+            SettingSection(title = "Gestures & feedback", description = "Customize shortcuts and tactile feedback.") {
+                val seekOptions = listOf(5, 10, 15, 30)
+                SettingsChoiceRow(
+                    title = "Double-tap seek step",
+                    description = "Seconds jumped when double-tapping artwork sides.",
+                    options = seekOptions.map { "${it}s" },
+                    selectedIndex = seekOptions.indexOf(settings.doubleTapSeekSeconds),
+                    onSelect = { PlayerSettingsStore.update(context, PlayerSettingsStore.DOUBLE_TAP_SEEK_SECONDS, seekOptions[it]) },
+                    testTag = "setting_double_tap_seek"
+                )
+                SettingDivider()
+                SwitchSettingRow(
+                    title = "Swipe up for queue",
+                    description = "Open the Up Next queue quickly with an upward swipe on the player.",
+                    checked = settings.swipeUpQueueEnabled,
+                    onCheckedChange = { PlayerSettingsStore.update(context, PlayerSettingsStore.SWIPE_UP_QUEUE_ENABLED, it) },
+                    testTag = "setting_swipe_up_queue"
+                )
+                SettingDivider()
+                SwitchSettingRow(
+                    title = "Haptic feedback",
+                    description = "Subtle vibration when tapping primary controls and snapping sliders.",
+                    checked = settings.hapticFeedbackEnabled,
+                    onCheckedChange = { PlayerSettingsStore.update(context, PlayerSettingsStore.HAPTIC_FEEDBACK_ENABLED, it) },
+                    testTag = "setting_haptic_feedback"
+                )
+                SettingDivider()
                 SettingsInfoRow("Swipe artwork left", "Next song")
                 SettingDivider()
                 SettingsInfoRow("Swipe artwork right", "Previous song")
@@ -485,14 +724,15 @@ fun AboutSettingsScreen(
 // region Help
 
 private val HelpFaq = listOf(
-    "Some songs are missing from my library" to "Open Library & Metadata and tap Rescan. Make sure oniPlayer has the Music & audio permission (About > App info & permissions). Files in hidden folders or with a .nomedia file are skipped by Android.",
-    "Playback stops when the screen is off" to "Your phone is probably killing background apps. Go to About > Battery optimization and set oniPlayer to Unrestricted. On Xiaomi, Samsung and Huawei also allow autostart.",
-    "Lyrics are not found" to "Turn on Auto-download lyrics and check your connection. Correct title and artist tags give much better matches; you can edit tags with a long-press on a track.",
-    "Floating lyrics don't appear" to "The floating window needs the Display over other apps permission. Open Lyrics > Display over other apps and allow it.",
-    "Widgets look outdated or don't update" to "Remove the widget and add it again from the home screen. Widget styles can be changed in Settings > Widgets.",
-    "Music is too quiet" to "Use Audio & Equalizer > Volume boost for a few dB of extra gain. Keep it moderate to avoid distortion on loud tracks.",
+    "Some songs are missing from my library" to "Open Library & Metadata and tap Rescan. Check Scan Filters (minimum duration / excluded folders) and verify the Music & audio permission in About > App info.",
+    "Playback stops when the screen is off" to "Your phone may be killing background apps. Go to About > Battery optimization and set oniPlayer to Unrestricted.",
+    "Lyrics are out of sync" to "Use Lyrics > Global lyric timing offset or adjust the per-song offset inside the Player lyrics sheet without affecting other tracks.",
+    "Floating lyrics don't appear" to "The floating window needs Display over other apps permission. Open Lyrics > Display over other apps to grant it; status updates automatically when you return.",
+    "Widgets look outdated or don't update" to "Open Settings > Widgets and tap Force Refresh All Widgets, or use Pin to Home Screen to place any of the 5 widget styles (Mini Player, Now Playing, Dynamic Album, Lyrics, Compact Queue).",
+    "Help info icons are hidden" to "Tap the help icon in the top-right corner of Settings (or toggle Show help icons inside Interaction & Accessibility) whenever you want inline explanations.",
+    "Music is too quiet or unbalanced" to "Use Audio & Equalizer for Volume boost, Stereo L/R Balance, and ReplayGain normalization. Keep boost moderate to avoid clipping.",
     "Audio keeps playing over calls or other apps" to "Enable Playback > Pause for other audio so oniPlayer respects audio focus.",
-    "Moving to a new phone" to "Use Backup & Reset > Create backup, copy the file, then Restore from backup on the new device after scanning your music."
+    "Moving to a new phone" to "Use Backup & Reset > Create full backup (v2 JSON). It saves playback, audio, appearance, lyrics offsets, widgets, custom EQ presets, and playlists with selective restore."
 )
 
 @Composable

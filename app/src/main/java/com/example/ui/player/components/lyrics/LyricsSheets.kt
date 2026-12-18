@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.HearingDisabled
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Translate
@@ -83,7 +84,8 @@ fun LyricsToolsSheet(
     onToggleSingAlong: () -> Unit,
     onToggleVocalCut: () -> Unit,
     onTranslate: () -> Unit,
-    onOpenLyricsSettings: (() -> Unit)? = null
+    onOpenLyricsSettings: (() -> Unit)? = null,
+    onShareCard: (() -> Unit)? = null
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -115,13 +117,21 @@ fun LyricsToolsSheet(
             ToggleToolRow(Icons.Default.HearingDisabled, "Vocal cut", "Lower the lead vocal", isVocalCutOn, onToggleVocalCut)
 
             if (hasLyrics) {
-                SectionLabel("Language")
+                SectionLabel("Language & Share")
                 ToolRow(
                     Icons.Default.Translate,
                     "Translate",
                     translationLabel?.let { "Showing $it" } ?: "Translate or romanize with AI",
                     onTranslate
                 )
+                if (onShareCard != null) {
+                    ToolRow(
+                        Icons.Default.Share,
+                        "Share lyric card",
+                        "Create a styled image card with the current lines",
+                        onShareCard
+                    )
+                }
             }
 
             if (onOpenLyricsSettings != null) {
@@ -149,7 +159,9 @@ fun LyricsTimingSheet(
     onNudge: (Long) -> Unit,
     onReset: () -> Unit,
     onApply: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    globalOffsetMs: Long = 0L,
+    onSaveSongOffset: (() -> Unit)? = null
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -171,7 +183,11 @@ fun LyricsTimingSheet(
                 modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = "Positive values show lyrics earlier. The preview is live.",
+                text = if (globalOffsetMs != 0L) {
+                    "Positive values show lyrics earlier. Global offset: ${formatOffset(globalOffsetMs)}."
+                } else {
+                    "Positive values show lyrics earlier. Shared live with the Lyrics widget."
+                },
                 style = OniSkin.typography.bodySmall,
                 color = OniSkin.colors.textSecondary
             )
@@ -181,8 +197,8 @@ fun LyricsTimingSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs)
             ) {
-                NudgeStep("-0.5s", Modifier.weight(1f)) { onNudge(-500L) }
-                NudgeStep("-0.1s", Modifier.weight(1f)) { onNudge(-100L) }
+                NudgeStep("-250ms", Modifier.weight(1f)) { onNudge(-250L) }
+                NudgeStep("-50ms", Modifier.weight(1f)) { onNudge(-50L) }
                 Text(
                     text = formatOffset(offsetMs),
                     style = OniSkin.typography.titleMedium,
@@ -193,16 +209,29 @@ fun LyricsTimingSheet(
                         .weight(1.3f)
                         .semantics { liveRegion = LiveRegionMode.Polite }
                 )
-                NudgeStep("+0.1s", Modifier.weight(1f)) { onNudge(100L) }
-                NudgeStep("+0.5s", Modifier.weight(1f)) { onNudge(500L) }
+                NudgeStep("+50ms", Modifier.weight(1f)) { onNudge(50L) }
+                NudgeStep("+250ms", Modifier.weight(1f)) { onNudge(250L) }
             }
             Spacer(modifier = Modifier.height(OniSkin.spacing.lg))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm, Alignment.End)
+                horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.xs, Alignment.End)
             ) {
                 OniSecondaryButton(text = "Reset", onClick = onReset, enabled = offsetMs != 0L)
-                OniPrimaryButton(text = "Apply to lyrics", onClick = onApply, enabled = offsetMs != 0L)
+                if (onSaveSongOffset != null) {
+                    OniPrimaryButton(text = "Save offset", onClick = onSaveSongOffset)
+                } else {
+                    OniPrimaryButton(text = "Apply to lyrics", onClick = onApply, enabled = offsetMs != 0L)
+                }
+            }
+            if (onSaveSongOffset != null) {
+                Spacer(modifier = Modifier.height(OniSkin.spacing.xs))
+                OniSecondaryButton(
+                    text = "Rewrite LRC timestamps permanently",
+                    onClick = onApply,
+                    enabled = offsetMs != 0L,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

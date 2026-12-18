@@ -15,6 +15,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -31,9 +32,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -120,6 +123,23 @@ fun PlayerScreen(
     val nowPlayingEffect by viewModel.nowPlayingEffect.collectAsStateWithLifecycle()
     val beatEnergy by viewModel.audioEngine.beatEnergy.collectAsStateWithLifecycle()
     val playlists by viewModel.allPlaylists.collectAsStateWithLifecycle()
+    val playerSettings by viewModel.playerSettings.collectAsStateWithLifecycle()
+    val haptics = LocalHapticFeedback.current
+    var songOffsetMs by remember { mutableStateOf(0L) }
+    val currentSongId = uiState.currentSong?.id
+    LaunchedEffect(currentSongId) {
+        songOffsetMs = if (currentSongId != null) {
+            runCatching { com.example.data.preferences.LyricsSettingsStore.getSongOffsetMs(context, currentSongId).toLong() }.getOrDefault(0L)
+        } else {
+            0L
+        }
+    }
+    val totalLyricOffsetMs = playerSettings.lyricsGlobalOffsetMs.toLong() + songOffsetMs
+    val triggerHaptic: () -> Unit = {
+        if (playerSettings.hapticFeedbackEnabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
 
     // Intercept hardware back button to return to library screen context
     BackHandler(enabled = true) {
@@ -145,9 +165,10 @@ fun PlayerScreen(
             emptyList()
         }
     }
-    val (currentLyricLine, nextLyricLine, thirdLyricLine) = remember(parsedLyrics, plainLyricLines, uiState.position) {
+    val (currentLyricLine, nextLyricLine, thirdLyricLine) = remember(parsedLyrics, plainLyricLines, uiState.position, totalLyricOffsetMs) {
         if (parsedLyrics.isNotEmpty()) {
-            val idx = LyricsHelper.getActiveLineIndex(parsedLyrics, uiState.position)
+            val effectivePos = (uiState.position + totalLyricOffsetMs).coerceAtLeast(0L)
+            val idx = LyricsHelper.getActiveLineIndex(parsedLyrics, effectivePos)
             val activeIdx = if (idx >= 0) idx else 0
             Triple(
                 parsedLyrics.getOrNull(activeIdx)?.text,
@@ -174,19 +195,23 @@ fun PlayerScreen(
         onOpenQueue = { showQueueSheet = true },
         onOpenMenuModal = { showMenuModal = true },
         onDeleteClick = { showDeleteDialog = true },
-        onTogglePlayPause = { viewModel.togglePlayPause() },
-        onSkipNext = { viewModel.skipNext() },
-        onSkipPrevious = { viewModel.skipPrevious() },
+        onTogglePlayPause = { triggerHaptic(); viewModel.togglePlayPause() },
+        onSkipNext = { triggerHaptic(); viewModel.skipNext() },
+        onSkipPrevious = { triggerHaptic(); viewModel.skipPrevious() },
         onSeek = { viewModel.seekTo(it) },
-        onToggleShuffle = { viewModel.toggleShuffle() },
-        onToggleRepeat = { viewModel.toggleRepeat() },
-        onToggleFavorite = { song?.id?.let { viewModel.toggleFavorite(it) } },
+        onToggleShuffle = { triggerHaptic(); viewModel.toggleShuffle() },
+        onToggleRepeat = { triggerHaptic(); viewModel.toggleRepeat() },
+        onToggleFavorite = { triggerHaptic(); song?.id?.let { viewModel.toggleFavorite(it) } },
         onToggleFloatingLyrics = { viewModel.setFloatingLyricsEnabled(!uiState.floatingLyricsEnabled) },
         onOpenSleepTimer = { showSleepTimer = true },
         onOpenTagEditor = { showTagEditor = true },
         onOpenKaraoke = { showKaraoke = true },
         onSelectShuffleType = { viewModel.setShuffleType(it) },
         onSelectRepeatMode = { viewModel.setRepeatMode(it) },
+        onToggleAbLoop = { triggerHaptic(); viewModel.toggleAbLoopPoint() },
+        onClearAbLoop = { triggerHaptic(); viewModel.clearAbLoop() },
+        doubleTapSeekSeconds = playerSettings.doubleTapSeekSeconds,
+        swipeUpQueueEnabled = playerSettings.swipeUpQueueEnabled,
         seekBarStyle = when (currentSeekBarStyle) {
             1 -> SeekBarStyle.WAVY
             2 -> SeekBarStyle.DOT_LINE
@@ -257,7 +282,10 @@ fun PlayerScreen(
             onOpenTagEditor = { showTagEditor = true },
             onDeleteClick = { showDeleteDialog = true },
             onOpenAudioVisualizerPicker = { showMenuModal = false; showVisualizerPicker = true },
-            onDismiss = { showMenuModal = false }
+            onDismiss = { showMenuModal = false },
+            loopStartMs = uiState.loopStartMs,
+            loopEnabled = uiState.loopEnabled,
+            onToggleAbLoop = { triggerHaptic(); viewModel.toggleAbLoopPoint() }
         )
     }
 
@@ -318,7 +346,12 @@ fun PlayerScreen(
         PlayerSleepTimerDialog(
             isTimerRunning = uiState.isSleepTimerRunning,
             minutesLeft = uiState.sleepTimerMinutesLeft,
+            timerMode = uiState.sleepTimerMode,
+            fadeOutSeconds = playerSettings.sleepFadeOutSeconds,
             onSelectMinutes = { viewModel.setSleepTimer(it) },
+            onSelectEndOfTrack = { viewModel.setSleepTimerEndOfTrack() },
+            onSelectFinishQueue = { viewModel.setSleepTimerFinishQueue() },
+            onExtend5Min = { viewModel.extendSleepTimer(5) },
             onDismiss = { showSleepTimer = false }
         )
     }
@@ -391,7 +424,11 @@ fun PlayerContent(
     audioVisualizerMode: Int = 0,
     audioSessionId: Int = -1,
     nowPlayingEffect: Int = 1,
-    beatEnergy: Float = 0.5f
+    beatEnergy: Float = 0.5f,
+    onToggleAbLoop: () -> Unit = {},
+    onClearAbLoop: () -> Unit = {},
+    doubleTapSeekSeconds: Int = 10,
+    swipeUpQueueEnabled: Boolean = true
 ) {
     val song = uiState.currentSong
     val reduceMotion = LocalReduceMotion.current
@@ -654,7 +691,9 @@ fun PlayerContent(
                                     onToggleShuffle = onToggleShuffle,
                                     onToggleRepeat = onToggleRepeat,
                                     onSelectShuffleType = onSelectShuffleType,
-                                    onSelectRepeatMode = onSelectRepeatMode
+                                    onSelectRepeatMode = onSelectRepeatMode,
+                                    onToggleAbLoop = onToggleAbLoop,
+                                    onClearAbLoop = onClearAbLoop
                                 )
                             }
                         }
@@ -672,6 +711,34 @@ fun PlayerContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
+                                    .pointerInput(uiState.position, uiState.duration, doubleTapSeekSeconds, isRtl) {
+                                        detectTapGestures(
+                                            onDoubleTap = { offset ->
+                                                val stepMs = doubleTapSeekSeconds.coerceIn(5, 60) * 1000L
+                                                val tappedLeft = offset.x < size.width / 2f
+                                                val seekForward = if (isRtl) tappedLeft else !tappedLeft
+                                                val target = if (seekForward) {
+                                                    (uiState.position + stepMs).coerceAtMost(uiState.duration.coerceAtLeast(0L))
+                                                } else {
+                                                    (uiState.position - stepMs).coerceAtLeast(0L)
+                                                }
+                                                onSeek(target)
+                                            }
+                                        )
+                                    }
+                                    .pointerInput(swipeUpQueueEnabled) {
+                                        if (!swipeUpQueueEnabled) return@pointerInput
+                                        var dy = 0f
+                                        detectVerticalDragGestures(
+                                            onDragStart = { dy = 0f },
+                                            onDragEnd = {
+                                                if (dy < -90f) onOpenQueue()
+                                                dy = 0f
+                                            },
+                                            onDragCancel = { dy = 0f },
+                                            onVerticalDrag = { _, dragAmount -> dy += dragAmount }
+                                        )
+                                    }
                             ) {
                                 if (audioVisualizerMode == AudioVisualizerMode.OFF.ordinal) {
                                     OniArtwork(
@@ -808,7 +875,9 @@ fun PlayerContent(
                                     onToggleShuffle = onToggleShuffle,
                                     onToggleRepeat = onToggleRepeat,
                                     onSelectShuffleType = onSelectShuffleType,
-                                    onSelectRepeatMode = onSelectRepeatMode
+                                    onSelectRepeatMode = onSelectRepeatMode,
+                                    onToggleAbLoop = onToggleAbLoop,
+                                    onClearAbLoop = onClearAbLoop
                                 )
                             }
                         }
@@ -897,7 +966,10 @@ fun PlayerContent(
                                     horizontalPadding = 0.dp,
                                     seekBarStyle = seekBarStyle,
                                     beatEnergy = beatEnergy,
-                                    isPlaying = uiState.isPlaying
+                                    isPlaying = uiState.isPlaying,
+                                    loopStartMs = uiState.loopStartMs,
+                                    loopEndMs = uiState.loopEndMs,
+                                    loopEnabled = uiState.loopEnabled
                                 )
 
                                 PlayerPlaybackControls(
@@ -958,7 +1030,9 @@ private fun PlayerControllerCard(
     onToggleShuffle: () -> Unit,
     onToggleRepeat: () -> Unit,
     onSelectShuffleType: (ShuffleType?) -> Unit,
-    onSelectRepeatMode: (RepeatMode) -> Unit
+    onSelectRepeatMode: (RepeatMode) -> Unit,
+    onToggleAbLoop: () -> Unit = {},
+    onClearAbLoop: () -> Unit = {}
 ) {
     val glassEnabled = LocalGlassEffectEnabled.current
     val surfaceStyle = if (glassEnabled) OniSkin.surfaces.frosted else OniSkin.surfaces.soft
@@ -1020,6 +1094,26 @@ private fun PlayerControllerCard(
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
+            if (uiState.loopStartMs != null || uiState.loopEnabled) {
+                val loopLabel = when {
+                    uiState.loopEnabled && uiState.loopStartMs != null && uiState.loopEndMs != null ->
+                        "Loop A–B (${formatAbTime(uiState.loopStartMs)}–${formatAbTime(uiState.loopEndMs)}) · Tap to clear"
+                    uiState.loopStartMs != null ->
+                        "Point A set at ${formatAbTime(uiState.loopStartMs)} · Tap to set B"
+                    else -> "A–B Loop"
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    AssistChip(
+                        onClick = if (uiState.loopEnabled) onClearAbLoop else onToggleAbLoop,
+                        label = { Text(loopLabel, style = OniSkin.typography.caption, fontWeight = FontWeight.SemiBold) },
+                        modifier = Modifier.heightIn(min = 36.dp).testTag("player_ab_loop_chip")
+                    )
+                }
+            }
+
             PlayerProgress(
                 positionMs = uiState.position,
                 durationMs = uiState.duration,
@@ -1027,7 +1121,10 @@ private fun PlayerControllerCard(
                 horizontalPadding = 0.dp,
                 seekBarStyle = seekBarStyle,
                 beatEnergy = beatEnergy,
-                isPlaying = uiState.isPlaying
+                isPlaying = uiState.isPlaying,
+                loopStartMs = uiState.loopStartMs,
+                loopEndMs = uiState.loopEndMs,
+                loopEnabled = uiState.loopEnabled
             )
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -1052,4 +1149,9 @@ private fun PlayerControllerCard(
             )
         }
     }
+}
+
+private fun formatAbTime(ms: Long): String {
+    val totalSec = (ms.coerceAtLeast(0L) / 1000L)
+    return "%d:%02d".format(totalSec / 60L, totalSec % 60L)
 }

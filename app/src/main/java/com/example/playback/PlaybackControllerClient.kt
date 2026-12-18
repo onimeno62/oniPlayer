@@ -136,6 +136,9 @@ class PlaybackControllerClient(context: Context) {
                             val currentId = args.getString("current_song_id")
                             val queueIds = args.getStringArrayList("queue_ids") ?: emptyList<String>()
                             val audioSessionId = args.getInt("audio_session_id", _state.value.audioSessionId)
+                            val loopStartMs = args.getLong(PlaybackController.LOOP_START_MS, -1L).takeIf { it >= 0L }
+                            val loopEndMs = args.getLong(PlaybackController.LOOP_END_MS, -1L).takeIf { it >= 0L }
+                            val loopEnabled = args.getBoolean(PlaybackController.LOOP_ENABLED, false)
 
                             val (currentSongEntity, queueSongs) = withContext(Dispatchers.IO) {
                                 val dao = database.songDao()
@@ -201,7 +204,10 @@ class PlaybackControllerClient(context: Context) {
                                     _state.value.repeatMode
                                 },
                                 queue = if (trackMatches) queueSongs else _state.value.queue,
-                                audioSessionId = if (trackMatches) audioSessionId else _state.value.audioSessionId
+                                audioSessionId = if (trackMatches) audioSessionId else _state.value.audioSessionId,
+                                loopStartMs = if (trackMatches) loopStartMs else null,
+                                loopEndMs = if (trackMatches) loopEndMs else null,
+                                loopEnabled = if (trackMatches) loopEnabled else false
                             )
                         }
                     }
@@ -449,6 +455,22 @@ class PlaybackControllerClient(context: Context) {
     fun setCrossfadeDuration(seconds: Int) = command(
         PlaybackController.SET_CROSSFADE_DURATION,
         Bundle().apply { putInt(PlaybackController.CROSSFADE_DURATION_SECONDS, seconds) }
+    )
+
+    fun setAbLoop(startMs: Long?, endMs: Long?, enabled: Boolean) = command(
+        PlaybackController.SET_AB_LOOP,
+        Bundle().apply {
+            putLong(PlaybackController.LOOP_START_MS, startMs ?: -1L)
+            putLong(PlaybackController.LOOP_END_MS, endMs ?: -1L)
+            putBoolean(PlaybackController.LOOP_ENABLED, enabled)
+        }
+    )
+
+    fun clearAbLoop() = command(PlaybackController.CLEAR_AB_LOOP)
+
+    fun setSleepFadeVolume(multiplier: Float) = command(
+        PlaybackController.SET_SLEEP_FADE_VOLUME,
+        Bundle().apply { putFloat(PlaybackController.SLEEP_FADE_VOLUME, multiplier.coerceIn(0f, 1f)) }
     )
 
     fun applyPreset(p: EqualizerPresetEntity) = command(

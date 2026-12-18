@@ -34,19 +34,26 @@ object WidgetGlanceHost {
     suspend fun resolveSkin(context: Context): OniSkinTokens =
         WidgetSkinResolver.resolveActiveSkin(context)
 
+    fun createRendererSafely(plugin: OniWidgetPlugin?): OniWidgetRenderer? =
+        runCatching { plugin?.createRenderer() }.getOrNull()
+
     @Composable
     fun RenderSafely(
-        renderer: OniWidgetRenderer,
+        renderer: OniWidgetRenderer?,
         context: Context,
         size: WidgetSize,
         state: OniWidgetPlaybackState,
         skin: OniSkinTokens
     ) {
-        renderer.Render(context, size, state, skin)
+        if (renderer == null) {
+            Fallback(skin)
+        } else {
+            renderer.Render(context, size, state, skin)
+        }
     }
 
     @Composable
-    private fun Fallback(skin: OniSkinTokens) {
+    fun Fallback(skin: OniSkinTokens) {
         Box(
             modifier = GlanceModifier.fillMaxSize(),
             contentAlignment = Alignment.Center

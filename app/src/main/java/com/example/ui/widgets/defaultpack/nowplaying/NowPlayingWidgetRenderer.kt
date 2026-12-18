@@ -23,8 +23,10 @@ import com.example.ui.theme.OniSkinTokens
 import com.example.ui.widgets.core.OniWidgetPlaybackState
 import com.example.ui.widgets.core.OniWidgetRenderer
 import com.example.ui.widgets.core.WidgetSize
+import com.example.ui.widgets.defaultpack.shared.OniFavoriteControl
 import com.example.ui.widgets.defaultpack.shared.OniPrimaryControl
 import com.example.ui.widgets.defaultpack.shared.OniProgressRail
+import com.example.ui.widgets.defaultpack.shared.OniRepeatControl
 import com.example.ui.widgets.defaultpack.shared.OniSecondaryControl
 import com.example.ui.widgets.defaultpack.shared.OniTertiaryControl
 import com.example.ui.widgets.defaultpack.shared.OniTimeRow
@@ -137,7 +139,7 @@ class NowPlayingWidgetRenderer : OniWidgetRenderer {
         val artSize = minOf(h - pad * 2, w * 0.40f).coerceAtLeast(64f)
         val gap = 14f
         val colW = w - pad * 2 - artSize - gap
-        val showTertiary = colW >= 214f
+        val showTertiary = colW >= 186f
         val primaryD = if (compact) 40f else 46f
 
         Row(
@@ -154,31 +156,41 @@ class NowPlayingWidgetRenderer : OniWidgetRenderer {
             )
             Spacer(GlanceModifier.width(gap.dp))
             Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
-                if (!compact) {
-                    Text(
-                        "NOW PLAYING",
-                        style = OniWidgetType.style(skin, OniWidgetTextRole.Label, OniWidgetVisualSystem.primary(skin)),
-                        maxLines = 1
-                    )
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        if (!compact) {
+                            Text(
+                                if (state.isDelayActive) "NEXT IN ${state.delayCountdownSeconds}S" else "NOW PLAYING",
+                                style = OniWidgetType.style(skin, OniWidgetTextRole.Label, OniWidgetVisualSystem.primary(skin)),
+                                maxLines = 1
+                            )
+                        }
+                        Text(
+                            OniWidgetCopy.title(state),
+                            style = OniWidgetType.style(
+                                skin,
+                                if (compact) OniWidgetTextRole.CompactTitle else OniWidgetTextRole.Title,
+                                OniWidgetVisualSystem.text(skin)
+                            ),
+                            maxLines = 1
+                        )
+                        Text(
+                            OniWidgetCopy.artistAlbum(state),
+                            style = OniWidgetType.style(
+                                skin,
+                                if (compact) OniWidgetTextRole.Meta else OniWidgetTextRole.Body,
+                                OniWidgetVisualSystem.muted(skin)
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                    if (!state.isBlank) {
+                        OniFavoriteControl(skin, state.isFavorite, target = 36.dp, icon = 18.dp)
+                    }
                 }
-                Text(
-                    OniWidgetCopy.title(state),
-                    style = OniWidgetType.style(
-                        skin,
-                        if (compact) OniWidgetTextRole.CompactTitle else OniWidgetTextRole.Title,
-                        OniWidgetVisualSystem.text(skin)
-                    ),
-                    maxLines = 1
-                )
-                Text(
-                    OniWidgetCopy.artistAlbum(state),
-                    style = OniWidgetType.style(
-                        skin,
-                        if (compact) OniWidgetTextRole.Meta else OniWidgetTextRole.Body,
-                        OniWidgetVisualSystem.muted(skin)
-                    ),
-                    maxLines = 1
-                )
                 Spacer(GlanceModifier.defaultWeight())
                 OniProgressRail(skin, state, colW.dp, knob = true)
                 if (!compact) {
@@ -201,7 +213,7 @@ class NowPlayingWidgetRenderer : OniWidgetRenderer {
                     OniSecondaryControl(skin, OniTransport.Next, 40.dp, 24.dp)
                     if (showTertiary) {
                         Spacer(GlanceModifier.defaultWeight())
-                        OniTertiaryControl(skin, OniTransport.Repeat, state.isRepeat)
+                        OniRepeatControl(skin, state.repeatMode)
                     }
                 }
             }
@@ -237,22 +249,28 @@ class NowPlayingWidgetRenderer : OniWidgetRenderer {
                 fallbackIconSize = (artSize * 0.28f).dp
             )
             Spacer(GlanceModifier.height(14.dp))
-            Column(
+            Row(
                 modifier = GlanceModifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    OniWidgetCopy.title(state),
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    style = OniWidgetType.style(skin, OniWidgetTextRole.Hero, OniWidgetVisualSystem.text(skin), TextAlign.Center),
-                    maxLines = 1
-                )
-                Text(
-                    OniWidgetCopy.artistAlbum(state),
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    style = OniWidgetType.style(skin, OniWidgetTextRole.Body, OniWidgetVisualSystem.muted(skin), TextAlign.Center),
-                    maxLines = 1
-                )
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    Text(
+                        OniWidgetCopy.title(state),
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        style = OniWidgetType.style(skin, OniWidgetTextRole.Hero, OniWidgetVisualSystem.text(skin), TextAlign.Start),
+                        maxLines = 1
+                    )
+                    Text(
+                        if (state.isDelayActive) "Next in ${state.delayCountdownSeconds}s · ${OniWidgetCopy.artist(state)}"
+                        else OniWidgetCopy.artistAlbum(state),
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        style = OniWidgetType.style(skin, OniWidgetTextRole.Body, OniWidgetVisualSystem.muted(skin), TextAlign.Start),
+                        maxLines = 1
+                    )
+                }
+                if (!state.isBlank) {
+                    OniFavoriteControl(skin, state.isFavorite, target = 40.dp, icon = 22.dp)
+                }
             }
             Spacer(GlanceModifier.height(12.dp))
             Column(modifier = GlanceModifier.fillMaxWidth()) {
@@ -276,7 +294,7 @@ class NowPlayingWidgetRenderer : OniWidgetRenderer {
                 OniSecondaryControl(skin, OniTransport.Next, 48.dp, 28.dp)
                 if (showTertiary) {
                     Spacer(GlanceModifier.defaultWeight())
-                    OniTertiaryControl(skin, OniTransport.Repeat, state.isRepeat, 40.dp, 20.dp)
+                    OniRepeatControl(skin, state.repeatMode, 40.dp, 20.dp)
                 }
             }
         }

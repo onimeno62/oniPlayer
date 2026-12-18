@@ -89,18 +89,29 @@ fun SettingsScreen(viewModel: MusicPlayerViewModel) {
         nextSongDelaySeconds > 0 -> "Delay ${nextSongDelaySeconds}s"
         else -> "Gapless"
     }
-    val playbackValue = if (playerSettings.playbackSpeed != 1f) {
-        "$transitionValue • ${formatPlaybackRate(playerSettings.playbackSpeed)} speed"
-    } else transitionValue
-    val audioValue = if (playerSettings.loudnessBoostDb > 0f) {
-        "Equalizer • +${playerSettings.loudnessBoostDb.toInt()} dB boost"
-    } else "Equalizer, bass, spatializer, volume boost"
-    val lyricsValue = when {
-        floatingLyricsEnabled -> "Floating lyrics on"
-        isAutoDownloadLyrics -> "Auto-download on"
-        else -> "Manual lyrics"
-    }
-    val libraryValue = "${songs.size} songs • " + if (autoSearchArtistData) "online metadata" else "local only"
+    val playbackValue = buildList {
+        add(transitionValue)
+        if (playerSettings.playbackSpeed != 1f) add("${formatPlaybackRate(playerSettings.playbackSpeed)} speed")
+        if (playerSettings.gaplessEnabled) add("Gapless")
+    }.joinToString(" • ")
+    val audioValue = buildList {
+        add("Equalizer")
+        if (playerSettings.loudnessBoostDb > 0f) add("+${playerSettings.loudnessBoostDb.toInt()} dB")
+        if (kotlin.math.abs(playerSettings.stereoBalance) > 0.02f) add("Balance")
+        if (playerSettings.replayGainMode > 0) add("ReplayGain")
+    }.joinToString(" • ")
+    val lyricsValue = buildList {
+        when {
+            floatingLyricsEnabled -> add("Floating lyrics on")
+            isAutoDownloadLyrics -> add("Auto-download on")
+            else -> add("Manual lyrics")
+        }
+        if (playerSettings.lyricsGlobalOffsetMs != 0) {
+            val s = if (playerSettings.lyricsGlobalOffsetMs > 0) "+${playerSettings.lyricsGlobalOffsetMs}ms" else "${playerSettings.lyricsGlobalOffsetMs}ms"
+            add("Sync $s")
+        }
+    }.joinToString(" • ")
+    val libraryValue = "${songs.size} songs • " + if (autoSearchArtistData) "insights & online metadata" else "insights & local only"
     val interactionValue = listOfNotNull(
         if (reduceMotion) "Reduced motion" else null,
         if (playerSettings.keepScreenOn) "Screen stays on" else null
@@ -109,23 +120,23 @@ fun SettingsScreen(viewModel: MusicPlayerViewModel) {
     val categories = remember(appearanceValue, playbackValue, audioValue, lyricsValue, libraryValue, interactionValue) {
         listOf(
             SettingCategory("appearance", "Appearance", appearanceValue, Icons.Default.Palette, "Look & feel", SettingsTints.Pink,
-                listOf("theme", "dark", "light", "accent", "color", "material you", "glass", "blur", "corner", "transparency")),
-            SettingCategory("widgets", "Widgets", "Home screen players and lyrics", Icons.Default.Widgets, "Look & feel", SettingsTints.Violet,
-                listOf("home screen", "mini player", "now playing", "album", "skin")),
+                listOf("theme", "dark", "light", "amoled", "accent", "color", "material you", "artwork", "glass", "blur", "corner", "transparency", "bottom nav", "seek bar", "font")),
+            SettingCategory("widgets", "Widgets", "5 styles, live previews, refresh & pin", Icons.Default.Widgets, "Look & feel", SettingsTints.Violet,
+                listOf("home screen", "mini player", "now playing", "album", "lyrics", "queue", "up next", "skin", "pin", "refresh")),
             SettingCategory("playback", "Playback", playbackValue, Icons.Default.PlayCircle, "Sound", SettingsTints.Blue,
-                listOf("speed", "pitch", "gapless", "crossfade", "delay", "silence", "audio focus", "headphones", "bluetooth", "previous", "resume", "position")),
+                listOf("speed", "pitch", "pitch lock", "gapless", "crossfade", "curve", "delay", "pause", "sleep timer", "fade out", "a-b loop", "silence", "audio focus", "headphones", "bluetooth", "previous", "resume", "position")),
             SettingCategory("audio_eq", "Audio & Equalizer", audioValue, Icons.Default.Tune, "Sound", SettingsTints.Teal,
-                listOf("equalizer", "eq", "bass", "virtualizer", "spatializer", "preamp", "loudness", "volume", "boost", "preset")),
+                listOf("equalizer", "eq", "bass", "virtualizer", "spatializer", "balance", "left", "right", "replaygain", "normalization", "preamp", "loudness", "volume", "boost", "preset", "bluetooth", "output")),
             SettingCategory("lyrics", "Lyrics", lyricsValue, Icons.Default.Description, "Content", SettingsTints.Orange,
-                listOf("floating", "overlay", "karaoke", "lrc", "synced", "download")),
+                listOf("floating", "overlay", "karaoke", "lrc", "synced", "offset", "timing", "share", "card", "scroll", "download")),
             SettingCategory("library_metadata", "Library & Metadata", libraryValue, Icons.Default.LibraryMusic, "Content", SettingsTints.Green,
-                listOf("scan", "rescan", "search", "artist", "artwork", "metadata", "wifi", "permissions", "folders")),
-            SettingCategory("storage", "Storage & Cache", "Library stats and cache cleanup", Icons.Default.Storage, "System", SettingsTints.Indigo,
-                listOf("cache", "clear", "space", "database", "stats")),
-            SettingCategory("backup", "Backup & Reset", "Export, restore or reset settings", Icons.Default.SettingsBackupRestore, "System", SettingsTints.Amber,
-                listOf("backup", "restore", "export", "import", "reset", "playlists")),
+                listOf("scan", "rescan", "insights", "duplicates", "missing art", "tag suite", "filter", "duration", "search", "artist", "artwork", "metadata", "wifi", "permissions", "folders", "sort")),
+            SettingCategory("storage", "Storage & Cache", "Breakdown, library health & cleanup", Icons.Default.Storage, "System", SettingsTints.Indigo,
+                listOf("cache", "clear", "space", "database", "compact", "vacuum", "orphan", "stats", "lossless", "lossy", "thumbnails")),
+            SettingCategory("backup", "Backup & Reset", "Full v2 snapshot, selective restore & reset", Icons.Default.SettingsBackupRestore, "System", SettingsTints.Amber,
+                listOf("backup", "restore", "export", "import", "reset", "playlists", "presets", "selective")),
             SettingCategory("interaction", "Interaction & Accessibility", interactionValue, Icons.Default.TouchApp, "System", SettingsTints.Cyan,
-                listOf("motion", "animation", "gestures", "start screen", "keep screen on", "accessibility", "help icons", "info icons", "tips")),
+                listOf("motion", "animation", "gestures", "double tap", "seek", "swipe", "haptic", "start screen", "keep screen on", "accessibility", "help icons", "info icons", "tips")),
             SettingCategory("about", "About", "Version, battery, notifications, licenses", Icons.Default.Info, "About", SettingsTints.Slate,
                 listOf("version", "github", "battery", "notification", "license", "source", "bug")),
             SettingCategory("help", "Help & FAQ", "Fixes for common problems", Icons.AutoMirrored.Filled.Help, "About", SettingsTints.Red,
@@ -184,7 +195,8 @@ fun SettingsScreen(viewModel: MusicPlayerViewModel) {
                     "appearance" -> AppearanceSettingsScreen(
                         viewModel = viewModel,
                         onBack = back,
-                        onOpenPlayer = { viewModel.selectTab(1) }
+                        onOpenPlayer = { viewModel.selectTab(1) },
+                        onOpenWidgets = { activeSubScreen = "widgets" }
                     )
                     "widgets" -> WidgetsSettingsScreen(onBack = back)
                     "library_metadata" -> LibraryMetadataSettingsScreen(viewModel, onBack = back)

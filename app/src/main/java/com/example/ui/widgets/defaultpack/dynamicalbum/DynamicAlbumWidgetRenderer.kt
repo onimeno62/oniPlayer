@@ -25,6 +25,7 @@ import com.example.ui.theme.OniSkinTokens
 import com.example.ui.widgets.core.OniWidgetPlaybackState
 import com.example.ui.widgets.core.OniWidgetRenderer
 import com.example.ui.widgets.core.WidgetSize
+import com.example.ui.widgets.defaultpack.shared.OniFavoriteControl
 import com.example.ui.widgets.defaultpack.shared.OniPlaybackDot
 import com.example.ui.widgets.defaultpack.shared.OniPrimaryControl
 import com.example.ui.widgets.defaultpack.shared.OniPrimaryStyle
@@ -164,6 +165,10 @@ class DynamicAlbumWidgetRenderer : OniWidgetRenderer {
                     } else if (state.album.isNotBlank()) {
                         AlbumChip(skin, state.album)
                     }
+                    Spacer(GlanceModifier.defaultWeight())
+                    if (!state.isBlank) {
+                        OniFavoriteControl(skin, state.isFavorite, target = 36.dp, icon = 18.dp, onArtwork = hasArt)
+                    }
                 }
                 Spacer(GlanceModifier.defaultWeight())
                 Row(
@@ -221,7 +226,11 @@ class DynamicAlbumWidgetRenderer : OniWidgetRenderer {
                 ) {
                     if (hasArt && state.album.isNotBlank()) AlbumChip(skin, state.album)
                     Spacer(GlanceModifier.defaultWeight())
-                    if (!state.isBlank) StatusChip(skin, state.isPlaying)
+                    if (!state.isBlank) {
+                        OniFavoriteControl(skin, state.isFavorite, target = 36.dp, icon = 18.dp, onArtwork = hasArt)
+                        Spacer(GlanceModifier.width(6.dp))
+                        StatusChip(skin, state.isPlaying)
+                    }
                 }
                 if (hasArt) {
                     Spacer(GlanceModifier.defaultWeight())

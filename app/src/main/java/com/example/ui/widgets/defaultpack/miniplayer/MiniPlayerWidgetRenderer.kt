@@ -21,8 +21,12 @@ import com.example.ui.theme.OniSkinTokens
 import com.example.ui.widgets.core.OniWidgetPlaybackState
 import com.example.ui.widgets.core.OniWidgetRenderer
 import com.example.ui.widgets.core.WidgetSize
+import com.example.ui.widgets.defaultpack.shared.OniFavoriteControl
 import com.example.ui.widgets.defaultpack.shared.OniInlineProgress
 import com.example.ui.widgets.defaultpack.shared.OniProgressRail
+import com.example.ui.widgets.defaultpack.shared.OniRepeatControl
+import com.example.ui.widgets.defaultpack.shared.OniTertiaryControl
+import com.example.ui.widgets.defaultpack.shared.OniTransport
 import com.example.ui.widgets.defaultpack.shared.OniTransportCapsule
 import com.example.ui.widgets.defaultpack.shared.OniWidgetArtwork
 import com.example.ui.widgets.defaultpack.shared.OniWidgetBackdrop
@@ -165,10 +169,15 @@ class MiniPlayerWidgetRenderer : OniWidgetRenderer {
                         maxLines = 1
                     )
                     Text(
-                        OniWidgetCopy.artist(state),
+                        if (state.isDelayActive) "Next in ${state.delayCountdownSeconds}s" else OniWidgetCopy.artist(state),
                         style = OniWidgetType.style(skin, OniWidgetTextRole.Body, OniWidgetVisualSystem.muted(skin)),
                         maxLines = 1
                     )
+                }
+                if (!state.isBlank) {
+                    OniTertiaryControl(skin, OniTransport.Shuffle, state.isShuffle, target = 36.dp, icon = 16.dp)
+                    OniFavoriteControl(skin, state.isFavorite, target = 36.dp, icon = 18.dp)
+                    OniRepeatControl(skin, state.repeatMode, target = 36.dp, icon = 16.dp)
                 }
             }
             Spacer(GlanceModifier.defaultWeight())
@@ -225,6 +234,19 @@ class MiniPlayerWidgetRenderer : OniWidgetRenderer {
                     description = OniWidgetCopy.artworkDescription(state),
                     fallbackIconSize = (artSize * 0.3f).dp
                 )
+            }
+            if (!state.isBlank) {
+                Spacer(GlanceModifier.height(6.dp))
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OniTertiaryControl(skin, OniTransport.Shuffle, state.isShuffle, target = 36.dp, icon = 18.dp)
+                    Spacer(GlanceModifier.defaultWeight())
+                    OniFavoriteControl(skin, state.isFavorite, target = 36.dp, icon = 19.dp)
+                    Spacer(GlanceModifier.defaultWeight())
+                    OniRepeatControl(skin, state.repeatMode, target = 36.dp, icon = 18.dp)
+                }
             }
             Spacer(GlanceModifier.height(10.dp))
             OniWidgetPanel(

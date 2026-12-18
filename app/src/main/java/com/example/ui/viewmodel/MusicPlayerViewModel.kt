@@ -24,10 +24,14 @@ import com.example.data.entity.PlaylistEntity
 import com.example.data.entity.ArtistSummaryEntity
 import com.example.data.api.GeminiMusicService
 import com.example.data.repository.MusicRepository
+import com.example.data.preferences.PlayerSettings
+import com.example.data.preferences.PlayerSettingsStore
+import com.example.playback.AbLoopState
 import com.example.playback.OniAudioEngine
 import com.example.playback.RepeatMode
 import com.example.playback.ShuffleMode
 import com.example.playback.ShuffleType
+import com.example.playback.SleepTimerMode
 import com.example.ui.player.model.PlayerUiState
 import com.example.ui.theme.OniTheme
 import kotlinx.coroutines.flow.*
@@ -52,7 +56,7 @@ private val PLAYER_SEEKBAR_STYLE_KEY = intPreferencesKey("player_seekbar_style")
 private val PLAYER_LYRIC_MODE_KEY = intPreferencesKey("player_lyric_mode")
 private val PLAYER_LYRIC_LINES_KEY = intPreferencesKey("player_lyric_lines")
 private val PLAYER_AUDIO_VISUALIZER_KEY = intPreferencesKey("player_audio_visualizer")
-private val PLAYER_BOTTOM_NAV_KEY = booleanPreferencesKey("player_bottom_nav")
+private val PLAYER_BOTTOM_NAV_KEY = booleanPreferencesKey("player_bottom_nav_v2")
 private val AUTO_SEARCH_ARTIST_DATA_KEY = booleanPreferencesKey("auto_search_artist_data")
 private val AUTO_SEARCH_WIFI_ONLY_KEY = booleanPreferencesKey("auto_search_wifi_only")
 private val AUTO_DOWNLOAD_LYRICS_KEY = booleanPreferencesKey("auto_download_lyrics")
@@ -164,7 +168,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     val playerLyricLines: StateFlow<Int> = _playerLyricLines.asStateFlow()
     private val _playerAudioVisualizer = MutableStateFlow(0)
     val playerAudioVisualizer: StateFlow<Int> = _playerAudioVisualizer.asStateFlow()
-    private val _playerBottomNav = MutableStateFlow(false)
+    private val _playerBottomNav = MutableStateFlow(true)
     val playerBottomNav: StateFlow<Boolean> = _playerBottomNav.asStateFlow()
 
     private val _nextSongDelaySeconds = MutableStateFlow(0)
@@ -356,42 +360,147 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     val audioSessionId: StateFlow<Int> = audioEngine.state.map { it.audioSessionId }
         .stateIn(viewModelScope, SharingStarted.Eagerly, -1)
 
-    // Sleep Timer
+    // Engine-level pro settings exposed once from the single DataStore source.
+    val playerSettings: StateFlow<PlayerSettings> = PlayerSettingsStore.settings(application.applicationContext)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PlayerSettings())
+
+    // Smart Sleep Timer (duration with smooth fade-out, end-of-track, finish-queue, +5m extend)
     private val _sleepTimerMinutesLeft = MutableStateFlow(0)
     val sleepTimerMinutesLeft: StateFlow<Int> = _sleepTimerMinutesLeft.asStateFlow()
 
     private val _isSleepTimerRunning = MutableStateFlow(false)
     val isSleepTimerRunning: StateFlow<Boolean> = _isSleepTimerRunning.asStateFlow()
 
+    private val _sleepTimerMode = MutableStateFlow(SleepTimerMode.DURATION)
+    val sleepTimerMode: StateFlow<SleepTimerMode> = _sleepTimerMode.asStateFlow()
+
     private var sleepTimerJob: Job? = null
+    private var sleepFadeJob: Job? = null
 
     fun setSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
+        sleepFadeJob?.cancel()
+        audioEngine.setSleepFadeVolume(1f)
         if (minutes <= 0) {
             _isSleepTimerRunning.value = false
             _sleepTimerMinutesLeft.value = 0
+            _sleepTimerMode.value = SleepTimerMode.DURATION
             return
         }
+        _sleepTimerMode.value = SleepTimerMode.DURATION
         _isSleepTimerRunning.value = true
         _sleepTimerMinutesLeft.value = minutes
         sleepTimerJob = viewModelScope.launch {
-            while (_sleepTimerMinutesLeft.value > 0) {
-                kotlinx.coroutines.delay(60_000L)
+            while (_sleepTimerMinutesLeft.value > 0 && _sleepTimerMode.value == SleepTimerMode.DURATION) {
                 val current = _sleepTimerMinutesLeft.value
-                if (current <= 1) {
+                val fadeSecs = playerSettings.value.sleepFadeOutSeconds.coerceIn(0, 60)
+                if (current == 1 && fadeSecs > 0) {
+                    val waitBeforeFadeMs = (60_000L - fadeSecs * 1000L).coerceAtLeast(0L)
+                    if (waitBeforeFadeMs > 0L) kotlinx.coroutines.delay(waitBeforeFadeMs)
+                    val steps = 20
+                    val stepDelayMs = (fadeSecs * 1000L / steps).coerceAtLeast(100L)
+                    for (i in 1..steps) {
+                        audioEngine.setSleepFadeVolume(1f - i.toFloat() / steps.toFloat())
+                        kotlinx.coroutines.delay(stepDelayMs)
+                    }
+                    audioEngine.pause()
+                    audioEngine.setSleepFadeVolume(1f)
                     _sleepTimerMinutesLeft.value = 0
                     _isSleepTimerRunning.value = false
-                    audioEngine.pause()
                     break
                 } else {
-                    _sleepTimerMinutesLeft.value = current - 1
+                    kotlinx.coroutines.delay(60_000L)
+                    if (current <= 1) {
+                        _sleepTimerMinutesLeft.value = 0
+                        _isSleepTimerRunning.value = false
+                        audioEngine.pause()
+                        audioEngine.setSleepFadeVolume(1f)
+                        break
+                    } else {
+                        _sleepTimerMinutesLeft.value = current - 1
+                    }
                 }
             }
         }
     }
 
+    fun setSleepTimerEndOfTrack() {
+        sleepTimerJob?.cancel()
+        sleepFadeJob?.cancel()
+        audioEngine.setSleepFadeVolume(1f)
+        val initialSongId = audioEngine.currentSong.value?.id ?: return
+        _sleepTimerMode.value = SleepTimerMode.END_OF_TRACK
+        _sleepTimerMinutesLeft.value = 0
+        _isSleepTimerRunning.value = true
+        sleepTimerJob = viewModelScope.launch {
+            audioEngine.currentSong
+                .filterNotNull()
+                .collect { song ->
+                    if (song.id != initialSongId && _sleepTimerMode.value == SleepTimerMode.END_OF_TRACK && _isSleepTimerRunning.value) {
+                        audioEngine.pause()
+                        _isSleepTimerRunning.value = false
+                        _sleepTimerMode.value = SleepTimerMode.DURATION
+                        sleepTimerJob?.cancel()
+                    }
+                }
+        }
+    }
+
+    fun setSleepTimerFinishQueue() {
+        sleepTimerJob?.cancel()
+        sleepFadeJob?.cancel()
+        audioEngine.setSleepFadeVolume(1f)
+        val queue = audioEngine.currentPlaylist.value
+        val lastSongId = queue.lastOrNull()?.id ?: return
+        _sleepTimerMode.value = SleepTimerMode.FINISH_QUEUE
+        _sleepTimerMinutesLeft.value = 0
+        _isSleepTimerRunning.value = true
+        var reachedLastSong = audioEngine.currentSong.value?.id == lastSongId
+        sleepTimerJob = viewModelScope.launch {
+            audioEngine.currentSong
+                .filterNotNull()
+                .collect { song ->
+                    if (_sleepTimerMode.value != SleepTimerMode.FINISH_QUEUE || !_isSleepTimerRunning.value) return@collect
+                    if (reachedLastSong && song.id != lastSongId) {
+                        audioEngine.pause()
+                        _isSleepTimerRunning.value = false
+                        _sleepTimerMode.value = SleepTimerMode.DURATION
+                        sleepTimerJob?.cancel()
+                    } else if (song.id == lastSongId) {
+                        reachedLastSong = true
+                    }
+                }
+        }
+    }
+
+    fun extendSleepTimer(extraMinutes: Int = 5) {
+        if (!_isSleepTimerRunning.value) {
+            setSleepTimer(extraMinutes)
+            return
+        }
+        if (_sleepTimerMode.value == SleepTimerMode.DURATION) {
+            val next = (_sleepTimerMinutesLeft.value + extraMinutes).coerceAtMost(240)
+            audioEngine.setSleepFadeVolume(1f)
+            setSleepTimer(next)
+        } else {
+            setSleepTimer(extraMinutes)
+        }
+    }
+
     fun cancelSleepTimer() {
         setSleepTimer(0)
+    }
+
+    // A-B Loop (single authoritative state in PlaybackController)
+    fun toggleAbLoopPoint() {
+        val st = audioEngine.state.value
+        val current = AbLoopState(st.loopStartMs, st.loopEndMs, st.loopEnabled)
+        val next = current.nextOnTap(st.positionMs, st.durationMs)
+        audioEngine.setAbLoop(next.startMs, next.endMs, next.enabled)
+    }
+
+    fun clearAbLoop() {
+        audioEngine.clearAbLoop()
     }
 
     fun seekTo(positionMs: Long) {
@@ -437,10 +546,17 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         combine(audioEngine.isShuffle, audioEngine.shuffleType, audioEngine.repeatMode, audioEngine.currentPlaylist, favoriteSongs) { shuf, shufType, rep, q, favs ->
             EngineQueueState(shuf, shufType, rep, q, favs.map { it.id }.toSet())
         },
-        combine(floatingLyricsEnabled, playbackDelayCountdown, _sleepTimerMinutesLeft, _isSleepTimerRunning, isFetchingLyrics) { floatLrc, delaySec, timerMin, timerRun, fetching ->
-            PlayerFeaturesState(floatLrc, delaySec, timerMin, timerRun, fetching)
+        combine(
+            combine(floatingLyricsEnabled, playbackDelayCountdown, _sleepTimerMinutesLeft, _isSleepTimerRunning, isFetchingLyrics) { floatLrc, delaySec, timerMin, timerRun, fetching ->
+                PlayerFeaturesState(floatLrc, delaySec, timerMin, timerRun, fetching)
+            },
+            audioEngine.state.map { Triple(it.loopStartMs, it.loopEndMs, it.loopEnabled) }.distinctUntilChanged(),
+            _sleepTimerMode
+        ) { features, loopTriple, timerMode ->
+            Triple(features, loopTriple, timerMode)
         }
-    ) { playback, queueState, features ->
+    ) { playback, queueState, extra ->
+        val (features, loopTriple, timerMode) = extra
         PlayerUiState(
             currentSong = playback.song,
             isPlaying = playback.isPlaying,
@@ -458,7 +574,11 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             isSleepTimerRunning = features.timerRunning,
             isFetchingLyrics = features.isFetchingLyrics,
             shuffleType = queueState.shuffleType,
-            repeatMode = queueState.repeatMode
+            repeatMode = queueState.repeatMode,
+            loopStartMs = loopTriple.first,
+            loopEndMs = loopTriple.second,
+            loopEnabled = loopTriple.third,
+            sleepTimerMode = timerMode
         )
     }.stateIn(
         scope = viewModelScope,
@@ -515,7 +635,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     _playerLyricMode.value = (preferences[PLAYER_LYRIC_MODE_KEY] ?: 0).coerceIn(0, 2)
                     _playerLyricLines.value = (preferences[PLAYER_LYRIC_LINES_KEY] ?: 2).coerceIn(1, 3)
                     _playerAudioVisualizer.value = (preferences[PLAYER_AUDIO_VISUALIZER_KEY] ?: 0).coerceIn(0, 4)
-                    _playerBottomNav.value = preferences[PLAYER_BOTTOM_NAV_KEY] ?: false
+                    _playerBottomNav.value = preferences[PLAYER_BOTTOM_NAV_KEY] ?: true
                     _cornerRadius.value = preferences[CORNER_RADIUS_KEY] ?: 16f
                     _backgroundTransparency.value = preferences[BACKGROUND_TRANSPARENCY_KEY] ?: 50f
                     _reduceMotionEnabled.value = preferences[REDUCE_MOTION_KEY] ?: false
@@ -832,7 +952,74 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         setPlayerLyricMode(0)
         setPlayerLyricLines(2)
         setPlayerAudioVisualizer(0)
-        setPlayerBottomNav(false)
+        setPlayerBottomNav(true)
+    }
+
+    suspend fun exportAppearanceJson(): org.json.JSONObject {
+        val prefs = getApplication<Application>().dataStore.data.first()
+        return org.json.JSONObject().apply {
+            prefs[THEME_OPTION_KEY]?.let { put("theme_option", it) }
+            prefs[ACCENT_COLOR_KEY]?.let { put("accent_color_hex", it) }
+            prefs[MATERIAL_YOU_KEY]?.let { put("material_you_enabled", it) }
+            prefs[USE_ARTWORK_ACCENT_KEY]?.let { put("use_artwork_accent", it) }
+            prefs[UI_FONT_SCALE_KEY]?.let { put("ui_font_scale", it.toDouble()) }
+            prefs[GLASS_EFFECT_KEY]?.let { put("glass_effect_enabled", it) }
+            prefs[BLUR_STRENGTH_KEY]?.let { put("blur_strength", it.toDouble()) }
+            prefs[CORNER_RADIUS_KEY]?.let { put("corner_radius", it.toDouble()) }
+            prefs[BACKGROUND_TRANSPARENCY_KEY]?.let { put("background_transparency", it.toDouble()) }
+            prefs[REDUCE_MOTION_KEY]?.let { put("reduce_motion_enabled", it) }
+            prefs[NOW_PLAYING_EFFECT_KEY]?.let { put("now_playing_effect", it) }
+            prefs[PLAYER_SEEKBAR_STYLE_KEY]?.let { put("player_seekbar_style", it) }
+            prefs[PLAYER_LYRIC_MODE_KEY]?.let { put("player_lyric_mode", it) }
+            prefs[PLAYER_LYRIC_LINES_KEY]?.let { put("player_lyric_lines", it) }
+            prefs[PLAYER_AUDIO_VISUALIZER_KEY]?.let { put("player_audio_visualizer", it) }
+            prefs[PLAYER_BOTTOM_NAV_KEY]?.let { put("player_bottom_nav_v2", it) }
+            prefs[PLAYBACK_DELAY_KEY]?.let { put("playback_delay", it) }
+            prefs[CROSSFADE_ENABLED_KEY]?.let { put("crossfade_enabled", it) }
+            prefs[CROSSFADE_DURATION_KEY]?.let { put("crossfade_duration", it) }
+            prefs[AUTO_SEARCH_ARTIST_DATA_KEY]?.let { put("auto_search_artist_data", it) }
+            prefs[AUTO_SEARCH_WIFI_ONLY_KEY]?.let { put("auto_search_wifi_only", it) }
+            prefs[AUTO_DOWNLOAD_LYRICS_KEY]?.let { put("auto_download_lyrics", it) }
+            prefs[AUTO_DOWNLOAD_LYRICS_WIFI_ONLY_KEY]?.let { put("auto_download_lyrics_wifi_only", it) }
+        }
+    }
+
+    suspend fun importAppearanceJson(source: org.json.JSONObject) {
+        getApplication<Application>().dataStore.edit { prefs ->
+            if (source.has("theme_option")) prefs[THEME_OPTION_KEY] = source.getString("theme_option")
+            if (source.has("accent_color_hex")) prefs[ACCENT_COLOR_KEY] = source.getString("accent_color_hex")
+            if (source.has("material_you_enabled")) prefs[MATERIAL_YOU_KEY] = source.getBoolean("material_you_enabled")
+            if (source.has("use_artwork_accent")) prefs[USE_ARTWORK_ACCENT_KEY] = source.getBoolean("use_artwork_accent")
+            if (source.has("ui_font_scale")) prefs[UI_FONT_SCALE_KEY] = source.getDouble("ui_font_scale").toFloat().coerceIn(0.85f, 1.25f)
+            if (source.has("glass_effect_enabled")) prefs[GLASS_EFFECT_KEY] = source.getBoolean("glass_effect_enabled")
+            if (source.has("blur_strength")) prefs[BLUR_STRENGTH_KEY] = source.getDouble("blur_strength").toFloat()
+            if (source.has("corner_radius")) prefs[CORNER_RADIUS_KEY] = source.getDouble("corner_radius").toFloat()
+            if (source.has("background_transparency")) prefs[BACKGROUND_TRANSPARENCY_KEY] = source.getDouble("background_transparency").toFloat()
+            if (source.has("reduce_motion_enabled")) prefs[REDUCE_MOTION_KEY] = source.getBoolean("reduce_motion_enabled")
+            if (source.has("now_playing_effect")) prefs[NOW_PLAYING_EFFECT_KEY] = source.getInt("now_playing_effect").coerceIn(0, 2)
+            if (source.has("player_seekbar_style")) prefs[PLAYER_SEEKBAR_STYLE_KEY] = source.getInt("player_seekbar_style").coerceIn(0, 4)
+            if (source.has("player_lyric_mode")) prefs[PLAYER_LYRIC_MODE_KEY] = source.getInt("player_lyric_mode").coerceIn(0, 2)
+            if (source.has("player_lyric_lines")) prefs[PLAYER_LYRIC_LINES_KEY] = source.getInt("player_lyric_lines").coerceIn(1, 3)
+            if (source.has("player_audio_visualizer")) prefs[PLAYER_AUDIO_VISUALIZER_KEY] = source.getInt("player_audio_visualizer").coerceIn(0, 4)
+            if (source.has("player_bottom_nav_v2")) prefs[PLAYER_BOTTOM_NAV_KEY] = source.getBoolean("player_bottom_nav_v2")
+            if (source.has("playback_delay")) prefs[PLAYBACK_DELAY_KEY] = source.getInt("playback_delay").coerceIn(0, 600)
+            if (source.has("crossfade_enabled")) prefs[CROSSFADE_ENABLED_KEY] = source.getBoolean("crossfade_enabled")
+            if (source.has("crossfade_duration")) prefs[CROSSFADE_DURATION_KEY] = source.getInt("crossfade_duration").coerceIn(1, 20)
+            if (source.has("auto_search_artist_data")) prefs[AUTO_SEARCH_ARTIST_DATA_KEY] = source.getBoolean("auto_search_artist_data")
+            if (source.has("auto_search_wifi_only")) prefs[AUTO_SEARCH_WIFI_ONLY_KEY] = source.getBoolean("auto_search_wifi_only")
+            if (source.has("auto_download_lyrics")) prefs[AUTO_DOWNLOAD_LYRICS_KEY] = source.getBoolean("auto_download_lyrics")
+            if (source.has("auto_download_lyrics_wifi_only")) prefs[AUTO_DOWNLOAD_LYRICS_WIFI_ONLY_KEY] = source.getBoolean("auto_download_lyrics_wifi_only")
+        }
+    }
+
+    suspend fun resetTransitionAndMetadataPreferences() {
+        setNextSongDelaySeconds(0)
+        setCrossfadeEnabled(false)
+        setCrossfadeDurationSeconds(5)
+        setAutoSearchArtistData(true)
+        setAutoSearchWifiOnly(true)
+        setAutoDownloadEnabled(true)
+        setAutoDownloadWifiOnly(false)
     }
 
     fun playSong(song: SongEntity, playlist: List<SongEntity>) {
@@ -1408,6 +1595,33 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             if (_activePlaylist.value?.id == playlistId) {
                 _activePlaylist.value = updated
             }
+        }
+    }
+
+    fun importCustomPreset(
+        name: String,
+        b60: Float,
+        b230: Float,
+        b910: Float,
+        b4k: Float,
+        b14k: Float,
+        bass: Float,
+        virt: Float
+    ) {
+        viewModelScope.launch {
+            repository.savePreset(
+                EqualizerPresetEntity(
+                    name = name,
+                    isCustom = true,
+                    band60Hz = b60.coerceIn(-15f, 15f),
+                    band230Hz = b230.coerceIn(-15f, 15f),
+                    band910Hz = b910.coerceIn(-15f, 15f),
+                    band4kHz = b4k.coerceIn(-15f, 15f),
+                    band14kHz = b14k.coerceIn(-15f, 15f),
+                    bassBoost = bass.coerceIn(0f, 100f),
+                    virtualizer = virt.coerceIn(0f, 100f)
+                )
+            )
         }
     }
 

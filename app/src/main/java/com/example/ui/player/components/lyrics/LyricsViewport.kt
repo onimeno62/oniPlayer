@@ -54,9 +54,10 @@ fun SyncedLyricsList(
     followState: LyricsFollowState,
     accentActiveLine: Boolean,
     onLineClick: (LrcLine) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    smoothScroll: Boolean = true
 ) {
-    LyricsAutoFollowEffect(followState, activeIndex, lines.size)
+    LyricsAutoFollowEffect(followState, activeIndex, lines.size, smoothScroll = smoothScroll)
     val appearance by rememberLyricsAppearance()
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {

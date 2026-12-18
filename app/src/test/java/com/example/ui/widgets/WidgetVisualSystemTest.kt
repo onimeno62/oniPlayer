@@ -60,6 +60,18 @@ class WidgetVisualSystemTest {
     }
 
     @Test
+    fun delayCountdownIsStatedInStatusMeta() {
+        val state = OniWidgetPlaybackState(
+            songId = "1",
+            title = "Song",
+            artist = "Artist",
+            isPlaying = false,
+            delayCountdownSeconds = 9
+        )
+        assertTrue(OniWidgetCopy.statusMeta(state).startsWith("Next in 9s"))
+    }
+
+    @Test
     fun lyricFrames() {
         val base = OniWidgetPlaybackState(songId = "1", title = "Song", artist = "Artist")
 
