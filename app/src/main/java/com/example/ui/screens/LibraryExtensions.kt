@@ -262,21 +262,8 @@ fun PlaylistsView(
             },
             onImportM3U = { name, m3uContent ->
                 scope.launch(Dispatchers.IO) {
-                    val lines = m3uContent.lines()
-                    val matchedIds = mutableListOf<String>()
-                    lines.forEach { line ->
-                        val trimmed = line.trim()
-                        if (trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
-                            val matching = songs.find { s ->
-                                s.filePath.endsWith(trimmed.substringAfterLast("/")) ||
-                                s.filePath.contains(trimmed) ||
-                                s.title.equals(trimmed, ignoreCase = true)
-                            }
-                            if (matching != null && !matchedIds.contains(matching.id)) {
-                                matchedIds.add(matching.id)
-                            }
-                        }
-                    }
+                    val entries = com.example.data.playlist.PlaylistCodec.parsePlaylist(m3uContent)
+                    val matchedIds = com.example.data.playlist.PlaylistCodec.matchSongs(entries, songs).map { it.id }
                     withContext(Dispatchers.Main) {
                         viewModel.createPlaylist(name, matchedIds)
                         Toast.makeText(context, "Imported \"$name\" (${matchedIds.size} matched tracks)", Toast.LENGTH_LONG).show()
@@ -301,6 +288,27 @@ fun PlaylistsView(
             val songMap = songs.associateBy { it.id }
             songIds.mapNotNull { songMap[it] }
         }
+        val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+            contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("audio/x-mpegurl")
+        ) { uri ->
+            if (uri != null) {
+                scope.launch(Dispatchers.IO) {
+                    val payload = com.example.data.playlist.PlaylistCodec.exportM3u8(songsInPlaylist)
+                    val result = runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(payload.toByteArray(Charsets.UTF_8))
+                        } ?: error("Could not open destination stream")
+                    }
+                    withContext(Dispatchers.Main) {
+                        if (result.isSuccess) {
+                            Toast.makeText(context, "Exported ${activePlaylist.name}.m3u8", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Export failed: ${result.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        }
 
         PlaylistDetailScreen(
             playlist = activePlaylist,
@@ -322,12 +330,7 @@ fun PlaylistsView(
             },
             onShowTrackMenu = onShowTrackMenu,
             onExportM3U = {
-                val m3uContent = StringBuilder("#EXTM3U\n")
-                songsInPlaylist.forEach { s ->
-                    m3uContent.append("#EXTINF:${s.duration / 1000},${s.displayArtist} - ${s.displayTitle}\n")
-                    m3uContent.append("${s.filePath}\n")
-                }
-                Toast.makeText(context, "Exported: ${activePlaylist.name}.m3u", Toast.LENGTH_LONG).show()
+                exportLauncher.launch("${activePlaylist.name.replace(Regex("[\\\\/:*?\"<>|]"), "_")}.m3u8")
             }
         )
     }

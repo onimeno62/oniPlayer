@@ -32,10 +32,9 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("InvalidFragmentVersionForActivityResult")
     private val deleteRequestLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
-    ) {
-        // Whether approved or denied, re-sync so the pending-cleanup filter re-checks
-        // whether the leftover duplicate file is finally gone.
-        viewModel.onDeleteConsentResult()
+    ) { result ->
+        // Only finalize pending DB deletion/rename when the user grants system consent.
+        viewModel.onDeleteConsentResult(granted = result.resultCode == android.app.Activity.RESULT_OK)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

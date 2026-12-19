@@ -47,7 +47,19 @@ fun PlayerFeatureActions(
     ) {
         FeatureActionButton(Icons.Default.Lyrics, "Lyrics", false, onLyricsClick, "player_lyrics_button", buttonHeight, Modifier.weight(1f))
         FeatureActionButton(Icons.Default.PictureInPicture, "Floating", floatingLyricsEnabled, onToggleFloatingLyrics, "player_floating_lyrics_button", buttonHeight, Modifier.weight(1f))
-        FeatureActionButton(Icons.Default.Timer, if (isSleepTimerRunning) "${sleepTimerMinutesLeft}m" else "Timer", isSleepTimerRunning, onSleepTimerClick, "player_sleep_timer_button", buttonHeight, Modifier.weight(1f))
+        FeatureActionButton(
+            Icons.Default.Timer,
+            when {
+                !isSleepTimerRunning -> "Timer"
+                sleepTimerMinutesLeft > 0 -> "${sleepTimerMinutesLeft}m"
+                else -> "Active"
+            },
+            isSleepTimerRunning,
+            onSleepTimerClick,
+            "player_sleep_timer_button",
+            buttonHeight,
+            Modifier.weight(1f)
+        )
         FeatureActionButton(Icons.Default.EditNote, "Tags", false, onEditTagsClick, "player_edit_tags_button", buttonHeight, Modifier.weight(1f))
         FeatureActionButton(Icons.Default.DeleteOutline, "Delete", false, onDeleteClick, "player_delete_track_button", buttonHeight, Modifier.weight(1f))
     }

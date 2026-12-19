@@ -7,8 +7,13 @@
     public static int i(...);
 }
 
-# Keep MediaSession service for background playback
+# Keep MediaSession & FloatingLyrics services for background playback
 -keep class com.example.playback.MusicPlaybackService { *; }
+-keep class com.example.playback.FloatingLyricsService { *; }
+
+# Keep Glance widget receivers and ActionCallbacks (instantiated reflectively by AppWidgetManager / Glance)
+-keep class com.example.ui.widgets.glance.*WidgetReceiver { public <init>(); }
+-keep class * implements androidx.glance.appwidget.action.ActionCallback { public <init>(); *; }
 
 # Keep Room entities
 -keep class com.example.data.entity.** { *; }
@@ -21,3 +26,4 @@
 
 # Media3 ships its own consumer/R8 rules; avoid keeping the entire library.
 -dontwarn androidx.media3.**
+

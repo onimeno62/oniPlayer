@@ -31,16 +31,16 @@ class MusicRepository(
     private val scanMutex = Mutex()
 
     // Paths of files that a rename operation couldn't delete (usually a scoped-storage
-    // permission problem). Every scan filters these out so a leftover physical duplicate
-    // can never re-enter the library as a duplicate song, even before it's actually deleted.
-    private val pendingCleanupPaths = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    // permission problem). Persisted so leftover physical duplicates cannot re-enter
+    // the library even after process death.
+    private val pendingCleanupStore = com.example.data.storage.PendingCleanupStore(context)
 
     fun markPendingCleanup(path: String) {
-        pendingCleanupPaths.add(path)
+        pendingCleanupStore.add(path)
     }
 
     fun clearPendingCleanup(path: String) {
-        pendingCleanupPaths.remove(path)
+        pendingCleanupStore.remove(path)
     }
 
     val allSongs: Flow<List<SongEntity>> = songDao.getAllSongs()
@@ -72,14 +72,20 @@ class MusicRepository(
                 val contentResolver: ContentResolver = context.contentResolver
                 val uri: Uri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
                 val selection = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
-                val projection = arrayOf(
+                val projectionList = mutableListOf(
                     MediaStore.Audio.Media._ID,
                     MediaStore.Audio.Media.TITLE,
                     MediaStore.Audio.Media.ARTIST,
                     MediaStore.Audio.Media.ALBUM,
                     MediaStore.Audio.Media.DURATION,
-                    MediaStore.Audio.Media.DATA
+                    MediaStore.Audio.Media.DATA,
+                    MediaStore.Audio.Media.MIME_TYPE,
+                    MediaStore.Audio.Media.DATE_ADDED
                 )
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    projectionList.add(MediaStore.Audio.Media.BITRATE)
+                }
+                val projection = projectionList.toTypedArray()
 
                 // Pull existing Room rows up-front so we know which songs already have their
                 // extended tags backfilled, and can skip re-reading the file for those on repeat scans.
@@ -101,6 +107,11 @@ class MusicRepository(
                     val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
                     val durationCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
                     val dataCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATA)
+                    val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+                    val dateAddedCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
+                    val bitrateCol = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                        cursor.getColumnIndex(MediaStore.Audio.Media.BITRATE)
+                    } else -1
 
                     while (cursor.moveToNext()) {
                         val id = if (idCol >= 0 && !cursor.isNull(idCol)) cursor.getString(idCol) else null
@@ -122,30 +133,36 @@ class MusicRepository(
                         if (minDurationMs > 0L && duration in 1L until minDurationMs) {
                             continue
                         }
+                        val mimeType = if (mimeCol >= 0 && !cursor.isNull(mimeCol)) cursor.getString(mimeCol) else null
+                        val format = com.example.data.storage.MediaStoreStorageHelper.inferAudioFormat(filePath, mimeType)
+                        val dateAddedMs = if (dateAddedCol >= 0 && !cursor.isNull(dateAddedCol)) {
+                            cursor.getLong(dateAddedCol) * 1000L
+                        } else {
+                            System.currentTimeMillis()
+                        }
+                        val bitrateKbps = if (bitrateCol >= 0 && !cursor.isNull(bitrateCol)) {
+                            val rawBps = cursor.getInt(bitrateCol)
+                            if (rawBps > 0) (rawBps / 1000).coerceAtLeast(1) else 320
+                        } else {
+                            320
+                        }
 
-                        // Known leftover from a rename that couldn't fully clean up its old file yet.
-                        // Try an opportunistic delete; either way, never let it re-enter the library.
-                        if (pendingCleanupPaths.contains(filePath)) {
+                        // Known leftover from an interrupted/consent-pending cleanup.
+                        // Never let it re-enter the library as a duplicate; clear only once gone.
+                        if (pendingCleanupStore.contains(filePath)) {
                             val leftoverFile = java.io.File(filePath)
-                            if (!leftoverFile.exists() || leftoverFile.delete()) {
+                            if (!leftoverFile.exists()) {
                                 clearPendingCleanup(filePath)
                             }
                             Log.d(TAG, "Skipping known pending-cleanup duplicate: $filePath")
                             continue
                         }
 
-                        // Verify if the physical file exists on disk and is non-empty to prevent duplicates or ghost records
+                        // Verify if the physical file exists on disk and is non-empty to prevent ghost records.
+                        // Never silently delete MediaStore rows during a background scan without user consent.
                         val physicalFile = java.io.File(filePath)
                         if (!physicalFile.exists() || physicalFile.length() == 0L) {
-                            Log.d(TAG, "Skipping out-of-sync MediaStore entry as physical file does not exist or is empty: $filePath")
-                            try {
-                                id.toLongOrNull()?.let { numericId ->
-                                    val songUri = android.content.ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, numericId)
-                                    contentResolver.delete(songUri, null, null)
-                                }
-                            } catch (e: Exception) {
-                                Log.e(TAG, "Failed to delete stale MediaStore entry: ${e.message}")
-                            }
+                            Log.d(TAG, "Skipping out-of-sync MediaStore entry (missing or empty file): $filePath")
                             continue
                         }
 
@@ -214,7 +231,10 @@ class MusicRepository(
                                 comment = extComment,
                                 duration = duration,
                                 filePath = filePath,
-                                albumArtUri = artworkUri
+                                albumArtUri = artworkUri,
+                                dateAdded = dateAddedMs,
+                                bitrate = bitrateKbps,
+                                format = format
                             )
                         )
                     }
@@ -299,7 +319,7 @@ class MusicRepository(
                 // Delete stale local songs from Room that no longer exist physically on disk or are empty
                 val localIdsInMediaStore = localSongs.map { it.id }.toSet()
                 for (existing in existingSongsList) {
-                    if (existing.id.startsWith("preview_")) continue
+                    if (existing.id.startsWith("preview_") || existing.filePath.startsWith("content://", ignoreCase = true)) continue
                     if (!localIdsInMediaStore.contains(existing.id)) {
                         val file = java.io.File(existing.filePath)
                         if (!file.exists() || file.length() == 0L) {

@@ -137,4 +137,16 @@ object AudioTransitionMath {
             else -> 1f
         }
     }
+
+    /**
+     * Converts an embedded ReplayGain tag value (in dB) plus optional preamp (in dB) into a
+     * safe linear gain multiplier clamped against [peak] to prevent digital clipping.
+     */
+    fun replayGainDbToMultiplier(gainDb: Float, preampDb: Float = 0f, peak: Float = 1f): Float {
+        if (!gainDb.isFinite() || !preampDb.isFinite()) return 1f
+        val linear = 10.0.pow(((gainDb + preampDb).coerceIn(-24f, 12f)) / 20.0).toFloat()
+        val safePeak = if (peak.isFinite() && peak > 0f) peak else 1f
+        val peakCap = (1f / safePeak).coerceIn(0.1f, 2f)
+        return minOf(linear, peakCap).coerceIn(0.05f, 1f)
+    }
 }

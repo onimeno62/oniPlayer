@@ -12,13 +12,13 @@ import com.example.data.entity.ArtistSummaryEntity
 @Database(
     entities = [SongEntity::class, EqualizerPresetEntity::class, PlaylistEntity::class, ArtistSummaryEntity::class],
     version = 9,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class OniDatabase : RoomDatabase() {
     abstract fun songDao(): SongDao
 
     companion object {
-        private val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+        internal val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
             override fun migrate(database: androidx.sqlite.db.SupportSQLiteDatabase) {
                 database.execSQL("""
                     CREATE TABLE IF NOT EXISTS followed_artists (
@@ -33,7 +33,7 @@ abstract class OniDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+        internal val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
             override fun migrate(database: androidx.sqlite.db.SupportSQLiteDatabase) {
                 database.execSQL("""
                     CREATE TABLE IF NOT EXISTS followed_artist_releases (
@@ -51,7 +51,7 @@ abstract class OniDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
+        internal val MIGRATION_7_8 = object : androidx.room.migration.Migration(7, 8) {
             override fun migrate(database: androidx.sqlite.db.SupportSQLiteDatabase) {
                 database.execSQL("""
                     CREATE TABLE IF NOT EXISTS download_tasks (
@@ -77,13 +77,20 @@ abstract class OniDatabase : RoomDatabase() {
             }
         }
 
-        private val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+        internal val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
             override fun migrate(database: androidx.sqlite.db.SupportSQLiteDatabase) {
                 database.execSQL("DROP TABLE IF EXISTS followed_artists")
                 database.execSQL("DROP TABLE IF EXISTS followed_artist_releases")
                 database.execSQL("DROP TABLE IF EXISTS download_tasks")
             }
         }
+
+        val ALL_MIGRATIONS = arrayOf(
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+            MIGRATION_7_8,
+            MIGRATION_8_9
+        )
 
         @Volatile
         private var INSTANCE: OniDatabase? = null
@@ -95,8 +102,7 @@ abstract class OniDatabase : RoomDatabase() {
                     OniDatabase::class.java,
                     "oni_player_database"
                 )
-                .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
-                .fallbackToDestructiveMigration()
+                .addMigrations(*ALL_MIGRATIONS)
                 .build()
                 INSTANCE = instance
                 instance

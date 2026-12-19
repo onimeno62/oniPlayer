@@ -1408,63 +1408,40 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    @Volatile
+    private var pendingDeleteSongId: String? = null
+    @Volatile
+    private var pendingRenameAction: (() -> Unit)? = null
+
     fun deleteSongPhysically(songId: String) {
         viewModelScope.launch {
             val song = withContext(Dispatchers.IO) {
                 database.songDao().getSongById(songId)
-            }
-            if (song != null) {
-                val success = withContext(Dispatchers.IO) {
-                    var fileDeleted = false
-                    try {
-                        val file = File(song.filePath)
-                        if (file.exists()) {
-                            fileDeleted = file.delete()
-                        }
-                    } catch (e: Exception) {
-                        Log.e("MusicPlayerViewModel", "Failed to delete file directly: ${e.message}")
-                    }
-                    
-                    try {
-                        val contentResolver = getApplication<Application>().contentResolver
-                        val songIdLong = songId.toLongOrNull()
-                        if (songIdLong != null) {
-                            val songUri = android.content.ContentUris.withAppendedId(
-                                android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                                songIdLong
-                            )
-                            val deletedRows = contentResolver.delete(songUri, null, null)
-                            if (deletedRows > 0) {
-                                fileDeleted = true
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.e("MusicPlayerViewModel", "Failed to delete from MediaStore: ${e.message}")
-                    }
-                    fileDeleted
-                }
+            } ?: return@launch
 
-                if (!success && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                    try {
-                        val songIdLong = songId.toLongOrNull()
-                        if (songIdLong != null) {
-                            val songUri = android.content.ContentUris.withAppendedId(
-                                android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                                songIdLong
-                            )
-                            val deleteRequest = android.provider.MediaStore.createDeleteRequest(
-                                getApplication<Application>().contentResolver,
-                                listOf(songUri)
-                            )
-                            _pendingDeleteRequest.tryEmit(deleteRequest.intentSender)
-                        }
-                    } catch (e: Exception) {
-                        Log.e("MusicPlayerViewModel", "Failed to build delete consent request: ${e.message}")
-                    }
-                }
+            val result = withContext(Dispatchers.IO) {
+                com.example.data.storage.MediaStoreStorageHelper.deleteAudio(
+                    context = getApplication(),
+                    songId = song.id,
+                    filePath = song.filePath
+                )
             }
 
-            deleteSong(songId)
+            when (result) {
+                is com.example.data.storage.StorageDeleteResult.Deleted,
+                is com.example.data.storage.StorageDeleteResult.NotFound -> {
+                    pendingDeleteSongId = null
+                    deleteSong(songId)
+                }
+                is com.example.data.storage.StorageDeleteResult.NeedsConsent -> {
+                    pendingDeleteSongId = songId
+                    pendingRenameAction = null
+                    _pendingDeleteRequest.tryEmit(result.intentSender)
+                }
+                is com.example.data.storage.StorageDeleteResult.Failed -> {
+                    Log.w("MusicPlayerViewModel", "Delete failed for $songId: ${result.reason}")
+                }
+            }
         }
     }
 
@@ -1727,28 +1704,14 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             var currentPosition = 0L
             var isCurrent = false
             var activeSong: SongEntity? = null
-            
+
             try {
                 val song = database.songDao().getSongById(songId) ?: throw Exception("Song not found")
                 val oldFile = File(song.filePath)
-                if (!oldFile.exists()) {
-                    throw Exception("Physical file does not exist")
-                }
-                val parentDir = oldFile.parentFile ?: throw Exception("Parent directory not found")
                 val extension = oldFile.extension
-                
-                var sanitizedName = newFileName.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+                val sanitizedName = com.example.data.storage.MediaStoreStorageHelper.sanitizeFileName(newFileName, extension)
                 if (sanitizedName.isEmpty()) {
                     throw Exception("Filename cannot be empty")
-                }
-                
-                if (!sanitizedName.endsWith(".$extension", ignoreCase = true)) {
-                    sanitizedName = "$sanitizedName.$extension"
-                }
-                
-                val newFile = File(parentDir, sanitizedName)
-                if (newFile.exists() && newFile.absolutePath != oldFile.absolutePath) {
-                    throw Exception("File with this name already exists")
                 }
 
                 activeSong = audioEngine.currentSong.value
@@ -1757,188 +1720,91 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     wasPlaying = audioEngine.isPlaying.value
                     currentPosition = audioEngine.position.value
                 }
-                
-                audioEngine.stop()
-                audioEngine.clearCurrentSource()
-                
-                System.gc()
-                System.runFinalization()
-                kotlinx.coroutines.delay(400)
 
-                var success = false
-                for (i in 1..5) {
-                    success = oldFile.renameTo(newFile)
-                    if (success) {
-                        Log.d("MusicPlayerViewModel", "renameTo succeeded on attempt $i")
-                        break
-                    }
-                    System.gc()
-                    System.runFinalization()
-                    kotlinx.coroutines.delay(200)
+                // Release active player handle only for the song being renamed.
+                if (isCurrent) {
+                    audioEngine.stop()
+                    audioEngine.clearCurrentSource()
                 }
 
-                if (!success) {
-                    try {
-                        val contentResolver = getApplication<android.app.Application>().contentResolver
-                        val songUri = android.content.ContentUris.withAppendedId(
-                            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                            songId.toLong()
-                        )
-                        val values = android.content.ContentValues().apply {
-                            put(android.provider.MediaStore.Audio.Media.DISPLAY_NAME, sanitizedName)
-                            put(android.provider.MediaStore.Audio.Media.DATA, newFile.absolutePath)
-                        }
-                        val updatedRows = contentResolver.update(songUri, values, null, null)
-                        if (updatedRows > 0) {
-                            if (newFile.exists()) {
-                                success = true
-                                if (oldFile.exists() && oldFile.absolutePath != newFile.absolutePath) {
-                                    oldFile.delete()
-                                }
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.e("MusicPlayerViewModel", "Failed to rename via ContentResolver update: ${e.message}")
-                    }
-                }
+                val renameResult = com.example.data.storage.MediaStoreStorageHelper.renameAudio(
+                    context = getApplication(),
+                    songId = song.id,
+                    oldPath = song.filePath,
+                    sanitizedName = sanitizedName
+                )
 
-                if (!success) {
-                    try {
-                        oldFile.copyTo(newFile, overwrite = true)
+                when (renameResult) {
+                    is com.example.data.storage.StorageRenameResult.Renamed -> {
+                        val updatedSong = song.copy(filePath = renameResult.newPath)
+                        database.songDao().updateSong(updatedSong)
 
-                        var deleteSuccess = oldFile.delete()
-                        if (!deleteSuccess) {
-                            try {
-                                val contentResolver = getApplication<android.app.Application>().contentResolver
-                                val songUri = android.content.ContentUris.withAppendedId(
-                                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                                    songId.toLong()
-                                )
-                                val deletedRows = contentResolver.delete(songUri, null, null)
-                                if (deletedRows > 0) {
-                                    deleteSuccess = true
-                                }
-                            } catch (ex: Exception) {
-                                Log.e("MusicPlayerViewModel", "ContentResolver delete failed: ${ex.message}")
+                        runCatching {
+                            android.media.MediaScannerConnection.scanFile(
+                                getApplication(),
+                                arrayOf(song.filePath, renameResult.newPath),
+                                null
+                            ) { _, _ ->
+                                viewModelScope.launch { repository.scanAndSyncMusic() }
                             }
                         }
 
-                        if (deleteSuccess) {
-                            success = true
-                        } else {
-                            success = true
-                            repository.markPendingCleanup(oldFile.absolutePath)
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                                try {
-                                    val songUri = android.content.ContentUris.withAppendedId(
-                                        android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                                        songId.toLong()
-                                    )
-                                    val deleteRequest = android.provider.MediaStore.createDeleteRequest(
-                                        getApplication<android.app.Application>().contentResolver,
-                                        listOf(songUri)
-                                    )
-                                    _pendingDeleteRequest.tryEmit(deleteRequest.intentSender)
-                                } catch (e: Exception) {
-                                    Log.e("MusicPlayerViewModel", "Failed to build delete consent request: ${e.message}")
+                        if (isCurrent) {
+                            audioEngine.updateCurrentSongMetadata(updatedSong)
+                            if (wasPlaying) {
+                                audioEngine.play(updatedSong)
+                                if (currentPosition > 0) {
+                                    kotlinx.coroutines.delay(250)
+                                    audioEngine.seekTo(currentPosition)
                                 }
                             } else {
-                                try {
-                                    java.io.FileOutputStream(oldFile).use { fos ->
-                                        fos.write(ByteArray(0))
-                                    }
-                                } catch (e: Exception) {
-                                    Log.w("MusicPlayerViewModel", "Could not truncate locked old file: ${e.message}")
-                                }
-
-                                viewModelScope.launch(Dispatchers.IO) {
-                                    for (attempt in 1..15) {
-                                        kotlinx.coroutines.delay(2000)
-                                        System.gc()
-                                        System.runFinalization()
-                                        if (oldFile.delete()) {
-                                            repository.clearPendingCleanup(oldFile.absolutePath)
-                                            break
-                                        }
-                                    }
-                                }
+                                audioEngine.setSongWithoutPlaying(updatedSong)
                             }
                         }
-                    } catch (e: Exception) {
-                        throw Exception("Failed to copy file to new location: ${e.message}")
-                    }
-                }
 
-                try {
-                    val contentResolver = getApplication<android.app.Application>().contentResolver
-                    contentResolver.delete(
-                        android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                        "${android.provider.MediaStore.Audio.Media.DATA} = ?",
-                        arrayOf(oldFile.absolutePath)
-                    )
-                } catch (e: Exception) {
-                    Log.e("MusicPlayerViewModel", "Failed to delete old MediaStore row: ${e.message}")
-                }
-
-                try {
-                    android.media.MediaScannerConnection.scanFile(
-                        getApplication(),
-                        arrayOf(oldFile.absolutePath, newFile.absolutePath),
-                        null
-                    ) { path, uri ->
-                        viewModelScope.launch {
-                            repository.scanAndSyncMusic()
+                        withContext(Dispatchers.Main) {
+                            onSuccess(renameResult.newDisplayName)
                         }
                     }
-                } catch (e: Exception) {
-                    Log.e("MusicPlayerViewModel", "MediaScanner error: ${e.message}")
-                }
 
-                val updatedSong = song.copy(filePath = newFile.absolutePath)
-                database.songDao().updateSong(updatedSong)
-
-                if (isCurrent) {
-                    audioEngine.updateCurrentSongMetadata(updatedSong)
-                    if (wasPlaying) {
-                        audioEngine.play(updatedSong)
-                        if (currentPosition > 0) {
-                            kotlinx.coroutines.delay(400)
-                            audioEngine.seekTo(currentPosition)
+                    is com.example.data.storage.StorageRenameResult.NeedsConsent -> {
+                        pendingDeleteSongId = null
+                        pendingRenameAction = {
+                            renameSongFile(songId, sanitizedName, onSuccess, onError)
                         }
-                    } else {
-                        audioEngine.setSongWithoutPlaying(updatedSong)
-                    }
-                } else if (activeSong != null) {
-                    if (wasPlaying) {
-                        audioEngine.play(activeSong)
-                        if (currentPosition > 0) {
-                            kotlinx.coroutines.delay(400)
-                            audioEngine.seekTo(currentPosition)
+                        _pendingDeleteRequest.tryEmit(renameResult.intentSender)
+                        if (isCurrent) {
+                            if (wasPlaying) {
+                                audioEngine.play(song)
+                                if (currentPosition > 0) audioEngine.seekTo(currentPosition)
+                            } else {
+                                audioEngine.setSongWithoutPlaying(song)
+                            }
                         }
-                    } else {
-                        audioEngine.setSongWithoutPlaying(activeSong)
                     }
-                }
 
-                withContext(Dispatchers.Main) {
-                    onSuccess(newFile.name)
+                    is com.example.data.storage.StorageRenameResult.Failed -> {
+                        throw Exception(renameResult.reason)
+                    }
                 }
             } catch (e: java.lang.Exception) {
                 try {
-                    val fallbackSong = database.songDao().getSongById(songId)
-                    if (fallbackSong != null) {
-                        if (wasPlaying) {
-                            audioEngine.play(fallbackSong)
-                            if (currentPosition > 0) {
-                                kotlinx.coroutines.delay(400)
-                                audioEngine.seekTo(currentPosition)
+                    if (isCurrent) {
+                        val fallbackSong = database.songDao().getSongById(songId)
+                        if (fallbackSong != null) {
+                            if (wasPlaying) {
+                                audioEngine.play(fallbackSong)
+                                if (currentPosition > 0) {
+                                    kotlinx.coroutines.delay(250)
+                                    audioEngine.seekTo(currentPosition)
+                                }
+                            } else {
+                                audioEngine.setSongWithoutPlaying(fallbackSong)
                             }
-                        } else {
-                            audioEngine.setSongWithoutPlaying(fallbackSong)
                         }
                     }
-                } catch (ignore: Exception) {}
-                
+                } catch (_: Exception) {}
+
                 withContext(Dispatchers.Main) {
                     onError(e.message ?: "Unknown error")
                 }
@@ -1946,8 +1812,18 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun onDeleteConsentResult() {
+    fun onDeleteConsentResult(granted: Boolean = false) {
+        val deleteId = pendingDeleteSongId
+        val retryRename = pendingRenameAction
+        pendingDeleteSongId = null
+        pendingRenameAction = null
+
         viewModelScope.launch(Dispatchers.IO) {
+            if (granted && deleteId != null) {
+                deleteSong(deleteId)
+            } else if (granted && retryRename != null) {
+                retryRename()
+            }
             repository.scanAndSyncMusic()
         }
     }

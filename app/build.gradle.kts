@@ -17,8 +17,15 @@ android {
     applicationId = "com.aistudio.oniplayer.mxvpxz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val resolvedVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull()
+      ?: System.getenv("ONI_VERSION_CODE")?.toIntOrNull()
+      ?: 1
+    val resolvedVersionName = (project.findProperty("versionName") as String?)
+      ?.takeIf { it.isNotBlank() }
+      ?: System.getenv("ONI_VERSION_NAME")?.takeIf { it.isNotBlank() }
+      ?: "1.0"
+    versionCode = resolvedVersionCode
+    versionName = resolvedVersionName
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -65,6 +72,10 @@ kotlin {
   compilerOptions {
     optIn.add("androidx.media3.common.util.UnstableApi")
   }
+}
+
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 secrets {
