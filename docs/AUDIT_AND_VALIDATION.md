@@ -31,13 +31,14 @@
 ### Phase D — Advanced Local Library & Queue Features
 - Added `app/src/main/java/com/example/data/playlist/PlaylistCodec.kt`: offline M3U/M3U8 & PLS parser, exporter, and non-destructive library matcher (exact path → case-insensitive path → filename → normalized title+artist).
 - Fixed `LibraryExtensions.kt`: replaced the fake in-memory M3U export `Toast` with a real SAF `ActivityResultContracts.CreateDocument("audio/x-mpegurl")` writer using `PlaylistCodec.exportM3u8(...)`, and upgraded import matching to `PlaylistCodec`.
-- Added `app/src/main/java/com/example/data/preferences/PlaybackBookmarksStore.kt`: durable local store for playback bookmarks and multiple saved playback queues.
+- Added `app/src/main/java/com/example/data/preferences/PlaybackBookmarksStore.kt`: durable local store for playback bookmarks and multiple saved playback queues, wired into `MusicPlayerViewModel`, `PlayerQueueSheet` (save/restore/delete queues), `PlayerMenuModal`, and `PlayerBookmarksDialog`.
 - Added `PlaylistCodecTest.kt` and `BookmarksAndQueuesStoreTest.kt`.
 
 ### Phase F — UI/UX, Accessibility & Performance Audit
 - Verified zero missing `LazyColumn`/`LazyVerticalGrid` `key =` values across `ui/library/` and `LibraryScreen.kt`.
 - Verified zero Discover, Audius, Analyzer Pulse, or Motion & Glow UI remnants.
-- Fixed Player Sleep Timer button label showing `"0m"` during End-of-Track / Finish-Queue modes (now displays `"Active"`).
+- Fixed Player Sleep Timer button/menu labels showing `"0m"` during End-of-Track / Finish-Queue modes (now displays `"Active"` / `"Timer Active"`).
+- Upgraded `PlayerQueueSheet` drag handle and remove-from-queue button touch targets from `36.dp` to `48.dp`.
 
 ## Items Requiring Explicit User Approval (Not Modified)
 1. **Empty-library SoundHelix preview tracks** (`MusicRepository.kt:getPreviewStreamingTracks()`): still retained when local storage is empty to avoid silently deleting existing behavior. Approve if you want these removed for strict offline-only behavior.

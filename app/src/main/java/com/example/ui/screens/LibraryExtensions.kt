@@ -245,7 +245,7 @@ fun PlaylistsView(
                 val songMap = songs.associateBy { it.id }
                 val targetSongs = uiModel.songIds.mapNotNull { songMap[it] }
                 if (targetSongs.isNotEmpty()) {
-                    viewModel.playSong(targetSongs.random(), targetSongs)
+                    viewModel.playShuffled(targetSongs)
                 }
             },
             onCreatePlaylist = { name ->
@@ -322,7 +322,7 @@ fun PlaylistsView(
             },
             onShufflePlay = {
                 if (songsInPlaylist.isNotEmpty()) {
-                    viewModel.playSong(songsInPlaylist.random(), songsInPlaylist)
+                    viewModel.playShuffled(songsInPlaylist)
                 }
             },
             onSongClick = { song ->

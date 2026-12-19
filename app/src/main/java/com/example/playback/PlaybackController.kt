@@ -126,6 +126,8 @@ class PlaybackController(private val service: MediaSessionService) {
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     internal val commandMutex = Mutex()
     private val _isReleased = AtomicBoolean(false)
+    private val isRestoring = AtomicBoolean(true)
+    private val hasExplicitCommand = AtomicBoolean(false)
     private val persistenceRevision = AtomicLong(0L)
     val isReleased: Boolean get() = _isReleased.get()
     private val playbackDelayController = PlaybackDelayController(
@@ -518,14 +520,29 @@ class PlaybackController(private val service: MediaSessionService) {
         }
     }
 
-    suspend fun setQueue(ids: List<String>, startIndex: Int, playImmediately: Boolean) {
+    suspend fun setQueue(
+        ids: List<String>,
+        startIndex: Int,
+        playImmediately: Boolean,
+        shuffleOverride: Boolean? = null,
+        shuffleTypeOverride: ShuffleType? = null
+    ) {
         if (isReleased) return
+        hasExplicitCommand.set(true)
+        isRestoring.set(false)
+        val distinctIds = ids.distinct()
         val songs = withContext(Dispatchers.IO) {
             if (isReleased) return@withContext emptyList()
-            val byId = dao.getSongsByIds(ids).associateBy { it.id }
-            ids.mapNotNull { byId[it] }
+            val byId = dao.getSongsByIds(distinctIds).associateBy { it.id }
+            distinctIds.mapNotNull { byId[it] }
         }
         if (isReleased || songs.isEmpty()) return
+        if (shuffleOverride != null) {
+            shuffleEnabled = shuffleOverride
+        }
+        if (shuffleTypeOverride != null) {
+            shuffleType = shuffleTypeOverride
+        }
         baseQueue = songs
         preShuffleAllQueue = emptyList()
         val sourceIndex = startIndex.coerceIn(0, songs.lastIndex)
@@ -553,6 +570,8 @@ class PlaybackController(private val service: MediaSessionService) {
 
     suspend fun playSong(id: String) {
         if (isReleased) return
+        hasExplicitCommand.set(true)
+        isRestoring.set(false)
         val currentItem = player.currentMediaItem
         if (currentItem?.mediaId == id) {
             if (!player.isPlaying) {
@@ -599,6 +618,7 @@ class PlaybackController(private val service: MediaSessionService) {
             }
             player.pause()
             publish()
+            savePlaybackState()
         }
     }
     fun resume() {
@@ -633,7 +653,8 @@ class PlaybackController(private val service: MediaSessionService) {
             crossfadeAtBoundary = false
             delayedAdvancePending = false
             crossfadeJob?.cancel()
-            player.volume = 1f
+            crossfadeGain = 1f
+            applyMasterVolume()
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
             player.seekToNextMediaItem()
             player.play()
@@ -644,7 +665,8 @@ class PlaybackController(private val service: MediaSessionService) {
             cancelDelay(publishState = false)
             crossfadeAtBoundary = false
             crossfadeJob?.cancel()
-            player.volume = 1f
+            crossfadeGain = 1f
+            applyMasterVolume()
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
             if (playerSettings.rewindOnPrevious && player.currentPosition > RESTART_ON_PREVIOUS_THRESHOLD_MS) {
                 player.seekTo(0L)
@@ -663,6 +685,7 @@ class PlaybackController(private val service: MediaSessionService) {
         suppliedOrder: IntArray? = null
     ) {
         if (isReleased) return
+        hasExplicitCommand.set(true)
         val wasShuffleAll = shuffleEnabled && shuffleType == ShuffleType.ALL
         val willShuffleAll = enabled && type == ShuffleType.ALL
         shuffleEnabled = enabled
@@ -1104,82 +1127,106 @@ class PlaybackController(private val service: MediaSessionService) {
             }).build()
     ).build()
 
-    private fun savePlaybackState() {
-        if (isReleased) return
-        val revision = persistenceRevision.incrementAndGet()
-        val currentId = player.currentMediaItem?.mediaId
-        val currentPosition = player.currentPosition
-        val isPlaying = player.isPlaying
+    private fun capturePersistedSnapshot(): PersistedPlaybackState {
         val queueIds = if (player.mediaItemCount > 0) {
             (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }
         } else {
             baseQueue.map { it.id }
         }
-        val currentShuffleEnabled = shuffleEnabled
-        val currentShuffleMode = shuffleMode
-        val currentShuffleType = shuffleType
-        val currentRepeatMode = repeatMode
-        val currentPreShuffleAll = preShuffleAllQueue
+        val currentId = player.currentMediaItem?.mediaId
+        val currentIndex = player.currentMediaItemIndex.takeIf { it in queueIds.indices }
+            ?: if (currentId != null) queueIds.indexOf(currentId) else -1
+        return PersistedPlaybackState(
+            currentSongId = currentId,
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+            isPlaying = player.isPlaying,
+            shuffleEnabled = shuffleEnabled,
+            shuffleMode = shuffleMode,
+            repeatMode = repeatMode,
+            queueIds = queueIds,
+            shuffleType = shuffleType,
+            preShuffleAllQueueIds = preShuffleAllQueue,
+            currentIndex = currentIndex
+        )
+    }
+
+    /** Synchronously flushes the current playback snapshot for task removal / service shutdown. */
+    internal fun persistStateNow() {
+        if (isReleased || isRestoring.get()) return
+        persistenceRevision.incrementAndGet()
+        persistence.save(capturePersistedSnapshot())
+    }
+
+    private fun savePlaybackState() {
+        if (isReleased || isRestoring.get()) return
+        val revision = persistenceRevision.incrementAndGet()
+        val snapshot = capturePersistedSnapshot()
         scope.launch(Dispatchers.IO) {
             if (isReleased || revision != persistenceRevision.get()) return@launch
-            persistence.save(
-                PersistedPlaybackState(
-                    currentSongId = currentId,
-                    positionMs = currentPosition,
-                    isPlaying = isPlaying,
-                    shuffleEnabled = currentShuffleEnabled,
-                    shuffleMode = currentShuffleMode,
-                    repeatMode = currentRepeatMode,
-                    queueIds = queueIds,
-                    shuffleType = currentShuffleType,
-                    preShuffleAllQueueIds = currentPreShuffleAll
-                )
-            )
+            persistence.save(snapshot)
         }
     }
 
     private fun restorePlaybackState() {
         scope.launch {
-            val persisted = withContext(Dispatchers.IO) {
-                if (isReleased) return@withContext null
-                persistence.load()
-            } ?: return@launch
-            if (isReleased) return@launch
-            val rememberPosition = runCatching { PlayerSettingsStore.current(context).rememberPosition }.getOrDefault(true)
-            if (isReleased) return@launch
-            val currentSongId = persisted.currentSongId?.takeIf { it.isNotEmpty() }
-                ?: persisted.queueIds.firstOrNull()
-                ?: return@launch
-            val queueIds = persisted.queueIds.ifEmpty { listOf(currentSongId) }
-            val songs = withContext(Dispatchers.IO) {
-                if (isReleased) return@withContext emptyList()
-                val byId = dao.getSongsByIds(queueIds).associateBy { it.id }
-                queueIds.mapNotNull { byId[it] }
-            }
-            if (isReleased || songs.isEmpty()) return@launch
-            baseQueue = songs
-            shuffleEnabled = persisted.shuffleEnabled
-            shuffleMode = persisted.shuffleMode
-            shuffleType = persisted.shuffleType
-            repeatMode = persisted.repeatMode
-            preShuffleAllQueue = persisted.preShuffleAllQueueIds
-            val matchedIndex = songs.indexOfFirst { it.id == currentSongId }
-            val currentIndex = if (matchedIndex >= 0) matchedIndex else 0
-            val restoredPositionMs = if (matchedIndex >= 0 && rememberPosition) persisted.positionMs else 0L
-            val actualCurrentId = songs[currentIndex].id
-            preparing = false
-            player.setMediaItems(songs.map(::mediaItem), currentIndex, restoredPositionMs)
-            if (shuffleEnabled) {
-                player.setShuffleOrder(buildShuffleOrder(songs, actualCurrentId))
-            } else {
-                player.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(songs.size))
-            }
-            player.setShuffleModeEnabled(shuffleEnabled)
-            applyRepeatMode()
-            player.pause()
-            publish(songs)
-            if (songs.size != queueIds.size || matchedIndex < 0) {
-                savePlaybackState()
+            try {
+                if (isReleased || hasExplicitCommand.get()) return@launch
+                val persisted = withContext(Dispatchers.IO) {
+                    if (isReleased || hasExplicitCommand.get()) return@withContext null
+                    persistence.load()
+                } ?: return@launch
+                if (isReleased || hasExplicitCommand.get()) return@launch
+                val rememberPosition = runCatching {
+                    PlayerSettingsStore.current(context).rememberPosition
+                }.getOrDefault(true)
+                if (isReleased || hasExplicitCommand.get()) return@launch
+                val currentSongId = persisted.currentSongId?.takeIf { it.isNotEmpty() }
+                    ?: persisted.queueIds.firstOrNull()
+                    ?: return@launch
+                val queueIds = persisted.queueIds.ifEmpty { listOf(currentSongId) }
+                val songs = withContext(Dispatchers.IO) {
+                    if (isReleased || hasExplicitCommand.get()) return@withContext emptyList()
+                    val byId = dao.getSongsByIds(queueIds).associateBy { it.id }
+                    queueIds.mapNotNull { byId[it] }
+                }
+                if (isReleased || hasExplicitCommand.get() || songs.isEmpty()) return@launch
+                baseQueue = songs
+                shuffleEnabled = persisted.shuffleEnabled
+                shuffleMode = persisted.shuffleMode
+                shuffleType = persisted.shuffleType
+                repeatMode = persisted.repeatMode
+                preShuffleAllQueue = persisted.preShuffleAllQueueIds
+                val matchedIndex = when {
+                    persisted.currentIndex in songs.indices && songs[persisted.currentIndex].id == currentSongId ->
+                        persisted.currentIndex
+                    else -> songs.indexOfFirst { it.id == currentSongId }
+                }
+                val currentIndex = if (matchedIndex >= 0) matchedIndex else 0
+                val restoredPositionMs = if (matchedIndex >= 0 && rememberPosition) persisted.positionMs else 0L
+                val actualCurrentId = songs[currentIndex].id
+                preparing = false
+                publishSuppressed = true
+                try {
+                    player.setMediaItems(songs.map(::mediaItem), currentIndex, restoredPositionMs)
+                    if (shuffleEnabled) {
+                        player.setShuffleOrder(buildShuffleOrder(songs, actualCurrentId))
+                    } else {
+                        player.setShuffleOrder(ShuffleOrder.UnshuffledShuffleOrder(songs.size))
+                    }
+                    player.setShuffleModeEnabled(shuffleEnabled)
+                    applyRepeatMode()
+                    player.playWhenReady = false
+                    player.pause()
+                } finally {
+                    publishSuppressed = false
+                }
+                publish(songs)
+                if (songs.size != queueIds.size || matchedIndex < 0) {
+                    isRestoring.set(false)
+                    savePlaybackState()
+                }
+            } finally {
+                isRestoring.set(false)
             }
         }
     }
@@ -1222,7 +1269,10 @@ class PlaybackController(private val service: MediaSessionService) {
         val currentBeatEnergy = audioEffectsController.beatEnergy.value
         val isPlaying = player.isPlaying
         val positionMs = player.currentPosition.coerceAtLeast(0)
-        val durationMs = player.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET && it >= 0 } ?: 0
+        val durationMs = player.duration
+            .takeIf { it != androidx.media3.common.C.TIME_UNSET && it >= 0 }
+            ?: currentSong?.duration?.coerceAtLeast(0L)
+            ?: 0L
         val bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0)
         val isPreparing = preparing
         val countdownSeconds = playbackDelayController.countdown.value
@@ -1310,7 +1360,17 @@ class PlaybackController(private val service: MediaSessionService) {
                         return@launch
                     }
                     when (command.customAction) {
-                        SET_QUEUE -> setQueue(args.getStringArrayList(SONG_IDS).orEmpty(), args.getInt(START_INDEX), args.getBoolean(PLAY, true))
+                        SET_QUEUE -> setQueue(
+                            ids = args.getStringArrayList(SONG_IDS).orEmpty(),
+                            startIndex = args.getInt(START_INDEX),
+                            playImmediately = args.getBoolean(PLAY, true),
+                            shuffleOverride = if (args.containsKey(SHUFFLE_ENABLED)) args.getBoolean(SHUFFLE_ENABLED) else null,
+                            shuffleTypeOverride = if (args.containsKey(SHUFFLE_TYPE)) {
+                                ShuffleType.entries.getOrNull(args.getInt(SHUFFLE_TYPE))
+                            } else {
+                                null
+                            }
+                        )
                         PLAY_SONG -> playSong(args.getString(SONG_ID) ?: return@withLock)
                         SET_SHUFFLE -> setShuffle(
                             enabled = args.getBoolean(ENABLED),

@@ -438,4 +438,135 @@ class PlaybackQueueConsistencyTest {
         assertEquals(4, stateQueue.distinct().size)
         assertEquals(setOf("song_1", "song_2", "song_3", "song_4"), stateQueue.toSet())
     }
+
+    @Test
+    fun restorePlaybackState_restoresMultiTrackQueueMiddleTrackPositionShuffleAndRepeatPaused() = runBlocking {
+        persistence.save(
+            PersistedPlaybackState(
+                currentSongId = "song_3",
+                positionMs = 54_321L,
+                isPlaying = true,
+                shuffleEnabled = true,
+                shuffleMode = ShuffleMode.FAVORITES_BOOST,
+                repeatMode = RepeatMode.ONE,
+                queueIds = listOf("song_1", "song_2", "song_3", "song_4"),
+                shuffleType = ShuffleType.SONGS,
+                currentIndex = 2
+            )
+        )
+
+        val restoredController = PlaybackController(service)
+        try {
+            val start = System.currentTimeMillis()
+            while (System.currentTimeMillis() - start < 2000) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                if (restoredController.state.value.queue.size == 4) break
+                kotlinx.coroutines.delay(20)
+            }
+
+            val state = restoredController.state.value
+            assertEquals(listOf("song_1", "song_2", "song_3", "song_4"), state.queue.map { it.id })
+            assertEquals("song_3", state.currentSong?.id)
+            assertEquals(2, restoredController.player.currentMediaItemIndex)
+            assertEquals(54_321L, state.positionMs)
+            assertEquals(false, state.isPlaying)
+            assertEquals(false, restoredController.player.playWhenReady)
+            assertTrue(state.shuffleEnabled)
+            assertTrue(restoredController.player.shuffleModeEnabled)
+            assertEquals(ShuffleMode.FAVORITES_BOOST, state.shuffleMode)
+            assertEquals(ShuffleType.SONGS, state.shuffleType)
+            assertEquals(RepeatMode.ONE, state.repeatMode)
+            assertEquals(200_000L, state.durationMs)
+        } finally {
+            restoredController.release()
+        }
+    }
+
+    @Test
+    fun restorePlaybackState_whenAllSongsDeleted_staysEmptyWithoutCrashing() = runBlocking {
+        persistence.save(
+            PersistedPlaybackState(
+                currentSongId = "missing_1",
+                positionMs = 12_000L,
+                isPlaying = false,
+                shuffleEnabled = false,
+                shuffleMode = ShuffleMode.RANDOM,
+                repeatMode = RepeatMode.ALL,
+                queueIds = listOf("missing_1", "missing_2"),
+                currentIndex = 0
+            )
+        )
+
+        val restoredController = PlaybackController(service)
+        try {
+            kotlinx.coroutines.delay(150)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            assertTrue(restoredController.state.value.queue.isEmpty())
+            assertNull(restoredController.state.value.currentSong)
+        } finally {
+            restoredController.release()
+        }
+    }
+
+    @Test
+    fun setQueue_withShuffleOverride_enablesShuffleDeduplicatesAndPreservesOriginalOrder() = runBlocking {
+        val originalOrder = listOf("song_1", "song_2", "song_3", "song_4")
+        controller.setQueue(
+            ids = listOf("song_1", "song_2", "song_2", "song_3", "song_4"),
+            startIndex = 2,
+            playImmediately = false,
+            shuffleOverride = true,
+            shuffleTypeOverride = ShuffleType.SONGS
+        )
+
+        val shuffledState = controller.state.value
+        assertTrue(shuffledState.shuffleEnabled)
+        assertTrue(controller.player.shuffleModeEnabled)
+        assertEquals(ShuffleType.SONGS, shuffledState.shuffleType)
+        assertEquals("song_3", shuffledState.currentSong?.id)
+        assertEquals(originalOrder, shuffledState.queue.map { it.id })
+
+        controller.setShuffle(false, ShuffleMode.RANDOM)
+
+        val unshuffledState = controller.state.value
+        org.junit.Assert.assertFalse(unshuffledState.shuffleEnabled)
+        assertEquals("song_3", unshuffledState.currentSong?.id)
+        assertEquals(originalOrder, unshuffledState.queue.map { it.id })
+    }
+
+    @Test
+    fun setQueue_withShuffleSongsOverride_doesNotExpandFromPreviousShuffleAllType() = runBlocking {
+        controller.setQueue(listOf("song_1", "song_2", "song_3", "song_4"), 0, false)
+        controller.setShuffle(true, ShuffleMode.RANDOM, type = ShuffleType.ALL)
+
+        controller.setQueue(
+            ids = listOf("song_2", "song_3"),
+            startIndex = 0,
+            playImmediately = false,
+            shuffleOverride = true,
+            shuffleTypeOverride = ShuffleType.SONGS
+        )
+
+        val state = controller.state.value
+        assertTrue(state.shuffleEnabled)
+        assertEquals(ShuffleType.SONGS, state.shuffleType)
+        assertEquals(listOf("song_2", "song_3"), state.queue.map { it.id })
+        assertEquals("song_2", state.currentSong?.id)
+    }
+
+    @Test
+    fun persistStateNow_synchronouslyWritesQueueAndPosition() = runBlocking {
+        controller.setQueue(listOf("song_1", "song_2", "song_3"), 1, false)
+        controller.seek(42_000L)
+        controller.setShuffle(true, ShuffleMode.RANDOM, type = ShuffleType.SONGS)
+        controller.persistStateNow()
+
+        val saved = persistence.load()
+        assertNotNull(saved)
+        assertEquals(listOf("song_1", "song_2", "song_3"), saved?.queueIds)
+        assertEquals("song_2", saved?.currentSongId)
+        assertEquals(1, saved?.currentIndex)
+        assertEquals(42_000L, saved?.positionMs)
+        assertTrue(saved?.shuffleEnabled == true)
+    }
 }

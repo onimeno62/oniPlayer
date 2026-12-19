@@ -17,7 +17,9 @@ data class PersistedPlaybackState(
     val queueIds: List<String> = emptyList(),
     val shuffleType: ShuffleType = ShuffleType.SONGS,
     /** The list that was playing before "Shuffle all songs" expanded the queue to the library. */
-    val preShuffleAllQueueIds: List<String> = emptyList()
+    val preShuffleAllQueueIds: List<String> = emptyList(),
+    /** Explicit zero-based index of the active track in [queueIds], or -1 if unspecified. */
+    val currentIndex: Int = -1
 )
 
 /**
@@ -38,6 +40,7 @@ class PlaybackPersistence(context: Context) {
         const val KEY_QUEUE_IDS = "queue_ids"
         const val KEY_SHUFFLE_TYPE = "shuffle_type"
         const val KEY_PRE_SHUFFLE_ALL_QUEUE_IDS = "pre_shuffle_all_queue_ids"
+        const val KEY_CURRENT_INDEX = "current_index"
     }
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -51,6 +54,11 @@ class PlaybackPersistence(context: Context) {
         synchronized(writeLock) {
             try {
                 val queueIdsJson = serializeQueueIds(state.queueIds)
+                val resolvedIndex = when {
+                    state.currentIndex in state.queueIds.indices -> state.currentIndex
+                    !state.currentSongId.isNullOrEmpty() -> state.queueIds.indexOf(state.currentSongId)
+                    else -> -1
+                }
                 prefs.edit()
                     .putString(KEY_CURRENT_SONG_ID, state.currentSongId ?: "")
                     .putLong(KEY_POSITION, state.positionMs.coerceAtLeast(0L))
@@ -61,6 +69,7 @@ class PlaybackPersistence(context: Context) {
                     .putString(KEY_QUEUE_IDS, queueIdsJson)
                     .putInt(KEY_SHUFFLE_TYPE, state.shuffleType.ordinal)
                     .putString(KEY_PRE_SHUFFLE_ALL_QUEUE_IDS, serializeQueueIds(state.preShuffleAllQueueIds))
+                    .putInt(KEY_CURRENT_INDEX, resolvedIndex)
                     .commit()
             } catch (_: Exception) {
                 // Failures in persistence must never crash playback
@@ -106,6 +115,7 @@ class PlaybackPersistence(context: Context) {
                 val rawShuffleType = prefs.getInt(KEY_SHUFFLE_TYPE, ShuffleType.SONGS.ordinal)
                 val shuffleType = ShuffleType.entries.getOrElse(rawShuffleType) { ShuffleType.SONGS }
                 val preShuffleAll = deserializeQueueIds(prefs.getString(KEY_PRE_SHUFFLE_ALL_QUEUE_IDS, null))
+                val savedIndex = prefs.getInt(KEY_CURRENT_INDEX, -1)
 
                 PersistedPlaybackState(
                     currentSongId = currentSongId,
@@ -116,7 +126,8 @@ class PlaybackPersistence(context: Context) {
                     repeatMode = repeatMode,
                     queueIds = queueIds,
                     shuffleType = shuffleType,
-                    preShuffleAllQueueIds = preShuffleAll
+                    preShuffleAllQueueIds = preShuffleAll,
+                    currentIndex = savedIndex
                 )
             } catch (_: Exception) {
                 null

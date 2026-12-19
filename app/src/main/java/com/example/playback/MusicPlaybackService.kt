@@ -79,9 +79,15 @@ class MusicPlaybackService : MediaSessionService() {
         return playbackController?.mediaSession
     }
 
+    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        playbackController?.persistStateNow()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         isServiceRunning = false
         widgetUpdateScope.cancel()
+        playbackController?.persistStateNow()
         playbackController?.release()
         playbackController = null
         super.onDestroy()

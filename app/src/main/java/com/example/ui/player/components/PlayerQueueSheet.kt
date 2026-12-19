@@ -11,10 +11,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import com.example.data.preferences.SavedQueueSnapshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -58,12 +66,19 @@ fun PlayerQueueSheet(
     onPlaySong: (SongEntity) -> Unit,
     onRemoveFromQueue: ((SongEntity) -> Unit)? = null,
     onMoveInQueue: ((Int, Int) -> Unit)? = null,
+    savedQueues: List<SavedQueueSnapshot> = emptyList(),
+    onSaveCurrentQueue: ((String) -> Unit)? = null,
+    onRestoreQueue: ((SavedQueueSnapshot) -> Unit)? = null,
+    onDeleteSavedQueue: ((String) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val localQueue = remember(queue) { mutableStateListOf<SongEntity>().apply { addAll(queue) } }
     val listState = rememberLazyListState()
     var draggedIndex by remember { mutableStateOf<Int?>(null) }
     var draggedOffset by remember { mutableFloatStateOf(0f) }
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var saveQueueName by remember { mutableStateOf("") }
+    var showSavedQueues by remember { mutableStateOf(false) }
 
     LaunchedEffect(queue) {
         if (draggedIndex == null) {
@@ -146,6 +161,38 @@ fun PlayerQueueSheet(
                             )
                         }
 
+                        if (onSaveCurrentQueue != null && queue.isNotEmpty()) {
+                            IconButton(
+                                onClick = { showSaveDialog = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("queue_save_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.BookmarkAdd,
+                                    contentDescription = "Save current queue",
+                                    tint = OniSkin.colors.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        if (savedQueues.isNotEmpty() && onRestoreQueue != null) {
+                            IconButton(
+                                onClick = { showSavedQueues = !showSavedQueues },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("queue_saved_toggle_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Restore,
+                                    contentDescription = "Saved queues (${savedQueues.size})",
+                                    tint = if (showSavedQueues) OniSkin.colors.primary else OniSkin.colors.textSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
                         IconButton(
                             onClick = onDismiss,
                             modifier = Modifier.size(48.dp)
@@ -156,6 +203,69 @@ fun PlayerQueueSheet(
                                 tint = OniSkin.colors.textSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
+                        }
+                    }
+
+                    if (showSavedQueues && savedQueues.isNotEmpty() && onRestoreQueue != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = OniSkin.spacing.screenHorizontal, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Saved Queues (${savedQueues.size})",
+                                style = OniSkin.typography.caption,
+                                fontWeight = FontWeight.Bold,
+                                color = OniSkin.colors.textSecondary
+                            )
+                            savedQueues.take(5).forEach { saved ->
+                                OniSurface(
+                                    variant = OniSurfaceVariant.Soft,
+                                    shape = OniSkin.shapes.small,
+                                    onClick = {
+                                        onRestoreQueue(saved)
+                                        showSavedQueues = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 12.dp, end = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
+                                            Text(
+                                                text = saved.name,
+                                                style = OniSkin.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = OniSkin.colors.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${saved.songIds.size} tracks",
+                                                style = OniSkin.typography.caption,
+                                                color = OniSkin.colors.textSecondary
+                                            )
+                                        }
+                                        if (onDeleteSavedQueue != null) {
+                                            IconButton(
+                                                onClick = { onDeleteSavedQueue(saved.id) },
+                                                modifier = Modifier.size(48.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.DeleteOutline,
+                                                    contentDescription = "Delete saved queue",
+                                                    tint = OniSkin.colors.error.copy(alpha = 0.8f),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -215,7 +325,8 @@ fun PlayerQueueSheet(
                                             contentDescription = "Drag to reorder",
                                             tint = OniSkin.colors.textSecondary,
                                             modifier = Modifier
-                                                .size(36.dp)
+                                                .size(48.dp)
+                                                .wrapContentSize(Alignment.Center)
                                                 .pointerInput(index) {
                                                     detectDragGesturesAfterLongPress(
                                                         onDragStart = { draggedIndex = index; draggedOffset = 0f },
@@ -279,7 +390,7 @@ fun PlayerQueueSheet(
                                         if (onRemoveFromQueue != null) {
                                             IconButton(
                                                 onClick = { onRemoveFromQueue(song) },
-                                                modifier = Modifier.size(36.dp)
+                                                modifier = Modifier.size(48.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.RemoveCircleOutline,
@@ -299,5 +410,48 @@ fun PlayerQueueSheet(
                 }
             }
         }
+    }
+
+    if (showSaveDialog && onSaveCurrentQueue != null) {
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            containerColor = OniSkin.colors.surface,
+            titleContentColor = OniSkin.colors.textPrimary,
+            textContentColor = OniSkin.colors.textSecondary,
+            title = { Text("Save Current Queue", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = saveQueueName,
+                    onValueChange = { saveQueueName = it },
+                    label = { Text("Queue name") },
+                    placeholder = { Text("e.g. Road Trip") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("save_queue_name_input")
+                )
+            },
+            confirmButton = {
+                FilledTonalButton(
+                    onClick = {
+                        val trimmed = saveQueueName.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onSaveCurrentQueue(trimmed)
+                            saveQueueName = ""
+                            showSaveDialog = false
+                            showSavedQueues = true
+                        }
+                    },
+                    enabled = saveQueueName.isNotBlank()
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

@@ -324,9 +324,9 @@ fun AppearanceSettingsScreen(
                     )
                     SettingDivider()
                     SettingsChoiceRow(
-                        title = "Artwork Living Effect",
-                        description = "Choose off, subtle breathing motion, or ambient accent radiance glow.",
-                        options = listOf("Off", "Pulse", "Ambient Glow"),
+                        title = "Artwork Effects",
+                        description = "Optional subtle ambient glow, breathing motion, and smooth crossfade on album art.",
+                        options = com.example.ui.player.ArtworkEffectIntensity.entries.map { it.label },
                         selectedIndex = nowPlayingEffect.coerceIn(0, 2),
                         onSelect = { viewModel.setNowPlayingEffect(it) },
                         testTag = "setting_artwork_effect"

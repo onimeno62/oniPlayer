@@ -117,7 +117,8 @@ fun LibraryDashboardScreen(
     onOpenPlayer: () -> Unit,
     jumpBackLabel: String? = null,
     onJumpBack: () -> Unit = {},
-    onResumeCardVisibleChange: (Boolean) -> Unit = {}
+    onResumeCardVisibleChange: (Boolean) -> Unit = {},
+    onShuffleSongs: ((List<SongEntity>) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val sectionsRaw by remember { LibraryPreferencesStore.dashboardSections(context) }
@@ -162,8 +163,14 @@ fun LibraryDashboardScreen(
 
     val playAll: () -> Unit = { songs.firstOrNull()?.let { onPlaySong(it, songs) } }
     val shuffleAll: () -> Unit = {
-        val shuffled = songs.shuffled()
-        shuffled.firstOrNull()?.let { onPlaySong(it, shuffled) }
+        if (songs.isNotEmpty()) {
+            if (onShuffleSongs != null) {
+                onShuffleSongs(songs)
+            } else {
+                val shuffled = songs.shuffled()
+                onPlaySong(shuffled.first(), shuffled)
+            }
+        }
     }
 
     PullToRefreshBox(
@@ -364,7 +371,8 @@ fun LibraryDashboardScreen(
                                         neverPlayed = neverPlayedSongs,
                                         highRated = highRatedSongs,
                                         onSelectCategory = onSelectCategory,
-                                        onPlaySong = onPlaySong
+                                        onPlaySong = onPlaySong,
+                                        onShuffleSongs = onShuffleSongs
                                     )
                                 }
                             }
@@ -786,7 +794,8 @@ private fun MadeForYouGrid(
     neverPlayed: List<SongEntity>,
     highRated: List<SongEntity>,
     onSelectCategory: (Int) -> Unit,
-    onPlaySong: (SongEntity, List<SongEntity>) -> Unit
+    onPlaySong: (SongEntity, List<SongEntity>) -> Unit,
+    onShuffleSongs: ((List<SongEntity>) -> Unit)? = null
 ) {
     // Fixed hues (same palette family as the category list) so each mix is recognizable.
     val pink = Color(0xFFE91E63)
@@ -795,8 +804,18 @@ private fun MadeForYouGrid(
     val amber = Color(0xFFFF9800)
 
     val play: (List<SongEntity>, Boolean) -> Unit = { list, shuffle ->
-        val queue = if (shuffle) list.shuffled() else list
-        queue.firstOrNull()?.let { onPlaySong(it, queue) }
+        if (list.isNotEmpty()) {
+            if (shuffle) {
+                if (onShuffleSongs != null) {
+                    onShuffleSongs(list)
+                } else {
+                    val shuffled = list.shuffled()
+                    onPlaySong(shuffled.first(), shuffled)
+                }
+            } else {
+                onPlaySong(list.first(), list)
+            }
+        }
     }
 
     val cards = listOf(

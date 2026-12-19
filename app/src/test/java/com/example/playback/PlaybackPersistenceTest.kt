@@ -146,4 +146,52 @@ class PlaybackPersistenceTest {
         assertTrue(finalState?.currentSongId?.startsWith("song-") == true)
         assertTrue((finalState?.positionMs ?: -1L) >= 0L)
     }
+
+    @Test
+    fun saveAndLoadState_preservesCurrentIndexShuffleTypeAndPreShuffleQueue() {
+        val state = PersistedPlaybackState(
+            currentSongId = "song-b",
+            positionMs = 73_250L,
+            isPlaying = true,
+            shuffleEnabled = true,
+            shuffleMode = ShuffleMode.DISCOVER,
+            repeatMode = RepeatMode.ALL,
+            queueIds = listOf("song-a", "song-b", "song-c", "song-d"),
+            shuffleType = ShuffleType.CATEGORIES,
+            preShuffleAllQueueIds = listOf("song-x", "song-y"),
+            currentIndex = 1
+        )
+
+        persistence.save(state)
+        val loaded = persistence.load()
+
+        assertNotNull(loaded)
+        assertEquals("song-b", loaded?.currentSongId)
+        assertEquals(1, loaded?.currentIndex)
+        assertEquals(73_250L, loaded?.positionMs)
+        assertTrue(loaded?.shuffleEnabled == true)
+        assertEquals(ShuffleType.CATEGORIES, loaded?.shuffleType)
+        assertEquals(listOf("song-x", "song-y"), loaded?.preShuffleAllQueueIds)
+        assertEquals(listOf("song-a", "song-b", "song-c", "song-d"), loaded?.queueIds)
+    }
+
+    @Test
+    fun saveAndLoadState_derivesIndexWhenUnspecified() {
+        val state = PersistedPlaybackState(
+            currentSongId = "song-c",
+            positionMs = 10_000L,
+            isPlaying = false,
+            shuffleEnabled = false,
+            shuffleMode = ShuffleMode.RANDOM,
+            repeatMode = RepeatMode.OFF,
+            queueIds = listOf("song-a", "song-b", "song-c"),
+            currentIndex = -1
+        )
+
+        persistence.save(state)
+        val loaded = persistence.load()
+
+        assertNotNull(loaded)
+        assertEquals(2, loaded?.currentIndex)
+    }
 }

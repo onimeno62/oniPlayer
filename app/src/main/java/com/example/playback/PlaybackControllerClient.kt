@@ -163,17 +163,28 @@ class PlaybackControllerClient(context: Context) {
                             val currentController = this@PlaybackControllerClient.controller
 
                             val controllerId = currentController?.currentMediaItem?.mediaId
-                            val trackMatches = currentController == null || controllerId == currentId
+                            val controllerMatches = currentController != null && controllerId == currentId
 
-                            val finalIsPlaying = currentController?.isPlaying ?: isPlaying
-                            val finalPos = currentController?.currentPosition?.coerceAtLeast(0) ?: pos
-                            val finalDuration = currentController?.duration
-                                ?.takeIf { it != androidx.media3.common.C.TIME_UNSET && it >= 0 }
-                                ?: duration
-                            val finalBufferedPos = currentController?.bufferedPosition?.coerceAtLeast(0)
-                                ?: bufferedPos
-                            val finalIsPreparing = if (currentController != null) {
-                                currentController.playbackState == Player.STATE_BUFFERING
+                            val finalIsPlaying = if (controllerMatches) currentController!!.isPlaying else isPlaying
+                            val finalPos = if (controllerMatches) {
+                                currentController!!.currentPosition.coerceAtLeast(0)
+                            } else {
+                                pos.coerceAtLeast(0)
+                            }
+                            val finalDuration = if (controllerMatches) {
+                                currentController!!.duration
+                                    .takeIf { it != androidx.media3.common.C.TIME_UNSET && it >= 0 }
+                                    ?: duration
+                            } else {
+                                duration
+                            }
+                            val finalBufferedPos = if (controllerMatches) {
+                                currentController!!.bufferedPosition.coerceAtLeast(0)
+                            } else {
+                                bufferedPos
+                            }
+                            val finalIsPreparing = if (controllerMatches) {
+                                currentController!!.playbackState == Player.STATE_BUFFERING
                             } else {
                                 isPreparing
                             }
@@ -185,7 +196,7 @@ class PlaybackControllerClient(context: Context) {
                             }
 
                             _state.value = _state.value.copy(
-                                currentSong = if (trackMatches) resolvedSong else _state.value.currentSong,
+                                currentSong = resolvedSong,
                                 isPlaying = finalIsPlaying,
                                 positionMs = finalPos,
                                 durationMs = finalDuration,
@@ -203,11 +214,11 @@ class PlaybackControllerClient(context: Context) {
                                 repeatMode = RepeatMode.entries.getOrElse(repeatModeOrdinal) {
                                     _state.value.repeatMode
                                 },
-                                queue = if (trackMatches) queueSongs else _state.value.queue,
-                                audioSessionId = if (trackMatches) audioSessionId else _state.value.audioSessionId,
-                                loopStartMs = if (trackMatches) loopStartMs else null,
-                                loopEndMs = if (trackMatches) loopEndMs else null,
-                                loopEnabled = if (trackMatches) loopEnabled else false
+                                queue = queueSongs,
+                                audioSessionId = audioSessionId,
+                                loopStartMs = loopStartMs,
+                                loopEndMs = loopEndMs,
+                                loopEnabled = loopEnabled
                             )
                         }
                     }
@@ -272,12 +283,20 @@ class PlaybackControllerClient(context: Context) {
     private fun refreshState() {
         val c = controller ?: return
         val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
+        if (ids.isEmpty() && _state.value.queue.isNotEmpty() && lastAppliedRevision > 0L) {
+            return
+        }
         val currentId = c.currentMediaItem?.mediaId
+        val extras = c.currentMediaItem?.mediaMetadata?.extras
         val posVal = c.currentPosition.coerceAtLeast(0)
         val durationVal = c.duration
             .takeIf { it != androidx.media3.common.C.TIME_UNSET && it >= 0 }
             ?: 0
         val bufferedVal = c.bufferedPosition.coerceAtLeast(0)
+        val extraShuffleMode = extras?.getInt(PlaybackController.SHUFFLE_MODE, -1)?.takeIf { it in ShuffleMode.entries.indices }
+            ?.let { ShuffleMode.entries[it] }
+        val extraShuffleType = extras?.getInt(PlaybackController.SHUFFLE_TYPE, -1)?.takeIf { it in ShuffleType.entries.indices }
+            ?.let { ShuffleType.entries[it] }
 
         if (ids == cachedQueueIds && cachedQueueSongs.isNotEmpty()) {
             val current = if (currentId != null) cachedQueueSongs.find { it.id == currentId } else null
@@ -288,6 +307,8 @@ class PlaybackControllerClient(context: Context) {
                 durationMs = durationVal,
                 bufferedPositionMs = bufferedVal,
                 shuffleEnabled = c.shuffleModeEnabled,
+                shuffleMode = extraShuffleMode ?: _state.value.shuffleMode,
+                shuffleType = extraShuffleType ?: _state.value.shuffleType,
                 repeatMode = logicalRepeat(c),
                 queue = cachedQueueSongs
             )
@@ -315,6 +336,9 @@ class PlaybackControllerClient(context: Context) {
                 val latest = controller ?: return@withLock
                 val latestId = latest.currentMediaItem?.mediaId
                 if (latestId != currentId) return@withLock
+                if (queueSongs.isEmpty() && _state.value.queue.isNotEmpty() && lastAppliedRevision > 0L) {
+                    return@withLock
+                }
 
                 val latestPosition = latest.currentPosition.coerceAtLeast(0)
                 val latestDuration = latest.duration
@@ -328,6 +352,8 @@ class PlaybackControllerClient(context: Context) {
                     durationMs = latestDuration,
                     bufferedPositionMs = latest.bufferedPosition.coerceAtLeast(0),
                     shuffleEnabled = latest.shuffleModeEnabled,
+                    shuffleMode = extraShuffleMode ?: _state.value.shuffleMode,
+                    shuffleType = extraShuffleType ?: _state.value.shuffleType,
                     repeatMode = logicalRepeat(latest),
                     queue = queueSongs
                 )
@@ -359,7 +385,13 @@ class PlaybackControllerClient(context: Context) {
     fun stop() = withController { it.stop() }
     fun clearCurrentSource() = stop()
 
-    fun setQueue(songs: List<SongEntity>, startIndex: Int, playImmediately: Boolean) = command(
+    fun setQueue(
+        songs: List<SongEntity>,
+        startIndex: Int,
+        playImmediately: Boolean,
+        shuffleEnabled: Boolean? = null,
+        shuffleType: ShuffleType? = null
+    ) = command(
         PlaybackController.SET_QUEUE,
         Bundle().apply {
             putStringArrayList(
@@ -368,6 +400,12 @@ class PlaybackControllerClient(context: Context) {
             )
             putInt(PlaybackController.START_INDEX, startIndex)
             putBoolean(PlaybackController.PLAY, playImmediately)
+            if (shuffleEnabled != null) {
+                putBoolean(PlaybackController.SHUFFLE_ENABLED, shuffleEnabled)
+            }
+            if (shuffleType != null) {
+                putInt(PlaybackController.SHUFFLE_TYPE, shuffleType.ordinal)
+            }
         }
     )
 

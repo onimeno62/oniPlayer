@@ -1057,6 +1057,52 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    /**
+     * Starts shuffled playback from a Library/Album/Artist/Playlist/Folder/Genre/Search context.
+     *
+     * Keeps [playlist] in its original unshuffled order in the engine so disabling Shuffle
+     * restores the original order without restarting the current track, while atomically enabling
+     * [PlaybackState.shuffleEnabled] so the Now Playing Shuffle control reflects it immediately.
+     */
+    fun playShuffled(
+        playlist: List<SongEntity>,
+        startSong: SongEntity? = null,
+        shuffleType: ShuffleType = ShuffleType.SONGS
+    ) {
+        val deduped = playlist.distinctBy { it.id }
+        if (deduped.isEmpty()) return
+
+        val chosenSong = startSong?.takeIf { s -> deduped.any { it.id == s.id } } ?: deduped.random()
+        val startIndex = deduped.indexOfFirst { it.id == chosenSong.id }.coerceAtLeast(0)
+
+        cancelDelay()
+        _currentTab.value = 1
+
+        _playedCategoryIndex.value = _activeCategoryIndex.value
+        _playedSelectedGroup.value = _selectedGroup.value
+        _playedActivePlaylist.value = _activePlaylist.value
+        _playedActiveSmartPlaylistType.value = _activeSmartPlaylistType.value
+
+        viewModelScope.launch {
+            val dbSong = database.songDao().getSongById(chosenSong.id) ?: chosenSong
+            val updated = dbSong.copy(
+                playCount = dbSong.playCount + 1,
+                lastPlayedTimestamp = System.currentTimeMillis()
+            )
+            repository.updateSong(updated)
+
+            audioEngine.setPlaylist(
+                list = deduped,
+                startIndex = startIndex,
+                playImmediately = true,
+                shuffleEnabled = true,
+                shuffleType = shuffleType
+            )
+
+            ensureLyricsFor(updated)
+        }
+    }
+
     fun playSongAtPosition(song: SongEntity, playlist: List<SongEntity>, positionMs: Long) {
         playSong(song, playlist)
         if (positionMs > 0L) {
@@ -2064,6 +2110,79 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             repository.saveArtistSummary(artistName, summary)
             _artistSummary.value = summary
         }
+    }
+
+    private val extrasStore = com.example.data.preferences.PlaybackLibraryExtrasStore(application)
+    private val _bookmarks = MutableStateFlow(extrasStore.getBookmarks())
+    val bookmarks: StateFlow<List<com.example.data.preferences.PlaybackBookmark>> = _bookmarks.asStateFlow()
+
+    private val _savedQueues = MutableStateFlow(extrasStore.getSavedQueues())
+    val savedQueues: StateFlow<List<com.example.data.preferences.SavedQueueSnapshot>> = _savedQueues.asStateFlow()
+
+    fun addBookmarkAtCurrentPosition(note: String = "") {
+        val song = audioEngine.currentSong.value ?: return
+        val pos = audioEngine.position.value.coerceAtLeast(0L)
+        val bookmark = com.example.data.preferences.PlaybackBookmark(
+            id = "bm_${System.currentTimeMillis()}",
+            songId = song.id,
+            songTitle = song.displayTitle,
+            positionMs = pos,
+            note = note.trim()
+        )
+        extrasStore.addBookmark(bookmark)
+        _bookmarks.value = extrasStore.getBookmarks()
+    }
+
+    fun deleteBookmark(id: String) {
+        extrasStore.removeBookmark(id)
+        _bookmarks.value = extrasStore.getBookmarks()
+    }
+
+    fun jumpToBookmark(bookmark: com.example.data.preferences.PlaybackBookmark) {
+        if (audioEngine.currentSong.value?.id == bookmark.songId) {
+            seekTo(bookmark.positionMs)
+        } else {
+            viewModelScope.launch {
+                val song = withContext(Dispatchers.IO) { database.songDao().getSongById(bookmark.songId) }
+                    ?: return@launch
+                val queue = audioEngine.currentPlaylist.value.ifEmpty { allSongs.value }
+                val targetList = if (queue.any { it.id == song.id }) queue else listOf(song)
+                playSongAtPosition(song, targetList, bookmark.positionMs)
+            }
+        }
+    }
+
+    fun saveCurrentQueue(name: String) {
+        val cleanName = name.trim()
+        val currentQueue = audioEngine.currentPlaylist.value
+        if (cleanName.isEmpty() || currentQueue.isEmpty()) return
+        val snapshot = com.example.data.preferences.SavedQueueSnapshot(
+            id = "q_${System.currentTimeMillis()}",
+            name = cleanName,
+            songIds = currentQueue.map { it.id },
+            currentSongId = audioEngine.currentSong.value?.id,
+            positionMs = audioEngine.position.value.coerceAtLeast(0L)
+        )
+        extrasStore.saveQueue(snapshot)
+        _savedQueues.value = extrasStore.getSavedQueues()
+    }
+
+    fun restoreSavedQueue(snapshot: com.example.data.preferences.SavedQueueSnapshot) {
+        if (snapshot.songIds.isEmpty()) return
+        viewModelScope.launch {
+            val songs = withContext(Dispatchers.IO) {
+                val byId = database.songDao().getSongsByIds(snapshot.songIds).associateBy { it.id }
+                snapshot.songIds.mapNotNull { byId[it] }
+            }
+            if (songs.isEmpty()) return@launch
+            val startSong = songs.firstOrNull { it.id == snapshot.currentSongId } ?: songs.first()
+            playSongAtPosition(startSong, songs, snapshot.positionMs)
+        }
+    }
+
+    fun deleteSavedQueue(id: String) {
+        extrasStore.deleteQueue(id)
+        _savedQueues.value = extrasStore.getSavedQueues()
     }
 
     override fun onCleared() {

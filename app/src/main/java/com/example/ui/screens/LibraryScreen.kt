@@ -281,6 +281,7 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
             onRescan = triggerScanWithPermission,
             onSelectCategory = { viewModel.setActiveCategoryIndex(it) },
             onPlaySong = { song, songList -> viewModel.playSong(song, songList) },
+            onShuffleSongs = { list -> viewModel.playShuffled(list) },
             onShowTrackMenu = { songForMenu = it },
             onPlayNext = { viewModel.playNext(it) },
             onAddToQueue = { viewModel.addToQueue(it) },
@@ -432,8 +433,7 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
                                         FilledTonalButton(
                                             onClick = {
                                                 if (sortedSongsInGroup.isNotEmpty()) {
-                                                    val startSong = sortedSongsInGroup.random()
-                                                    viewModel.playSong(startSong, sortedSongsInGroup.shuffled())
+                                                    viewModel.playShuffled(sortedSongsInGroup)
                                                 }
                                             },
                                             modifier = Modifier.weight(1f),
@@ -485,7 +485,7 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
                                     val songsInAlbum = remember(songs, selectedGroup) {
                                         songs.filter { "${it.displayAlbum.ifBlank { "Unknown Album" }}|${it.displayAlbumArtist}" == selectedGroup }
                                     }
-                                    AlbumDetailScreen(album, songsInAlbum, currentSong, isPlaying, { if (songsInAlbum.isNotEmpty()) viewModel.playSong(songsInAlbum.first(), songsInAlbum) }, { if (songsInAlbum.isNotEmpty()) viewModel.playSong(songsInAlbum.random(), songsInAlbum) }, { viewModel.playSong(it, songsInAlbum) }, { songForMenu = it })
+                                    AlbumDetailScreen(album, songsInAlbum, currentSong, isPlaying, { if (songsInAlbum.isNotEmpty()) viewModel.playSong(songsInAlbum.first(), songsInAlbum) }, { if (songsInAlbum.isNotEmpty()) viewModel.playShuffled(songsInAlbum) }, { viewModel.playSong(it, songsInAlbum) }, { songForMenu = it })
                                 } else viewModel.setSelectedGroup(null)
                             } else {
                                 AlbumsScreen(
@@ -512,7 +512,7 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
                                         val artistAlbumKeys = songsByArtist.map { "${it.displayAlbum.ifBlank { "Unknown Album" }}|${it.displayAlbumArtist}" }.toSet()
                                         albumUiModels.filter { it.albumKey in artistAlbumKeys }
                                     }
-                                    ArtistDetailScreen(artist, albumsByArtist, songsByArtist, currentSong, isPlaying, { if (songsByArtist.isNotEmpty()) viewModel.playSong(songsByArtist.first(), songsByArtist) }, { if (songsByArtist.isNotEmpty()) viewModel.playSong(songsByArtist.random(), songsByArtist) }, { viewModel.playSong(it, songsByArtist) }, { songForMenu = it }, layoutMode, viewModel)
+                                    ArtistDetailScreen(artist, albumsByArtist, songsByArtist, currentSong, isPlaying, { if (songsByArtist.isNotEmpty()) viewModel.playSong(songsByArtist.first(), songsByArtist) }, { if (songsByArtist.isNotEmpty()) viewModel.playShuffled(songsByArtist) }, { viewModel.playSong(it, songsByArtist) }, { songForMenu = it }, layoutMode, viewModel)
                                 } else viewModel.setSelectedGroup(null)
                             } else {
                                 ArtistsScreen(
@@ -580,8 +580,7 @@ fun LibraryScreen(viewModel: MusicPlayerViewModel) {
                                         FilledTonalButton(
                                             onClick = {
                                                 if (sortedSongsInGroup.isNotEmpty()) {
-                                                    val startSong = sortedSongsInGroup.random()
-                                                    viewModel.playSong(startSong, sortedSongsInGroup.shuffled())
+                                                    viewModel.playShuffled(sortedSongsInGroup)
                                                 }
                                             },
                                             modifier = Modifier.weight(1f),

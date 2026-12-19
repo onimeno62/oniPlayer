@@ -641,8 +641,7 @@ fun SearchScreen(viewModel: MusicPlayerViewModel) {
                                 },
                                 onShuffleAll = {
                                     saveRecentSearch(trimmedQuery)
-                                    val shuffled = matchedTrackEntities.shuffled()
-                                    viewModel.playSong(shuffled.first(), shuffled)
+                                    viewModel.playShuffled(matchedTrackEntities)
                                 },
                                 onQueueAll = {
                                     saveRecentSearch(trimmedQuery)
@@ -946,8 +945,7 @@ fun SearchScreen(viewModel: MusicPlayerViewModel) {
             },
             onShuffle = {
                 if (group.songs.isNotEmpty()) {
-                    val shuffled = group.songs.shuffled()
-                    viewModel.playSong(shuffled.first(), shuffled)
+                    viewModel.playShuffled(group.songs)
                 }
                 selectedFacetGroup = null
             },

@@ -347,6 +347,7 @@ fun LibraryHostScreen(
             onRescan = triggerScanWithPermission,
             onSelectCategory = { viewModel.setActiveCategoryIndex(it) },
             onPlaySong = { song, list -> viewModel.playSong(song, list) },
+            onShuffleSongs = { list -> viewModel.playShuffled(list) },
             onShowTrackMenu = { songForMenu = it },
             onPlayNext = { song ->
                 viewModel.playNext(song)
@@ -445,8 +446,7 @@ fun LibraryHostScreen(
                     onPlayAll = { if (visibleSongs.isNotEmpty()) viewModel.playSong(visibleSongs.first(), visibleSongs) },
                     onShuffle = {
                         if (visibleSongs.isNotEmpty()) {
-                            val shuffled = visibleSongs.shuffled()
-                            viewModel.playSong(shuffled.first(), shuffled)
+                            viewModel.playShuffled(visibleSongs)
                         }
                     },
                     onOpenMenu = { showOptionsMenu = true },
@@ -489,7 +489,7 @@ fun LibraryHostScreen(
                             AlbumDetailScreen(
                                 album, baseSongs, currentSong, isPlaying,
                                 { if (baseSongs.isNotEmpty()) viewModel.playSong(baseSongs.first(), baseSongs) },
-                                { if (baseSongs.isNotEmpty()) viewModel.playSong(baseSongs.random(), baseSongs) },
+                                { if (baseSongs.isNotEmpty()) viewModel.playShuffled(baseSongs) },
                                 { viewModel.playSong(it, baseSongs) },
                                 onMenu
                             )
@@ -520,7 +520,7 @@ fun LibraryHostScreen(
                             ArtistDetailScreen(
                                 artist, albumsByArtist, baseSongs, currentSong, isPlaying,
                                 { if (baseSongs.isNotEmpty()) viewModel.playSong(baseSongs.first(), baseSongs) },
-                                { if (baseSongs.isNotEmpty()) viewModel.playSong(baseSongs.random(), baseSongs) },
+                                { if (baseSongs.isNotEmpty()) viewModel.playShuffled(baseSongs) },
                                 { viewModel.playSong(it, baseSongs) },
                                 onMenu, categoryStyle, viewModel, artistArtworkActionRequest, { artistArtworkActionRequest = 0 }
                             )

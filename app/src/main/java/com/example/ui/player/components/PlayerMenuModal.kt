@@ -59,7 +59,9 @@ fun PlayerMenuModal(
     modifier: Modifier = Modifier,
     loopStartMs: Long? = null,
     loopEnabled: Boolean = false,
-    onToggleAbLoop: (() -> Unit)? = null
+    onToggleAbLoop: (() -> Unit)? = null,
+    bookmarkCount: Int = 0,
+    onOpenBookmarks: (() -> Unit)? = null
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -208,7 +210,11 @@ fun PlayerMenuModal(
                         )
                         TrackMenuActionTile(
                             icon = Icons.Default.Timer,
-                            title = if (isSleepTimerRunning) "Timer $sleepTimerMinutesLeft m" else "Sleep Timer",
+                            title = when {
+                                !isSleepTimerRunning -> "Sleep Timer"
+                                sleepTimerMinutesLeft > 0 -> "Timer ${sleepTimerMinutesLeft}m"
+                                else -> "Timer Active"
+                            },
                             iconTint = if (isSleepTimerRunning) OniSkin.colors.primary else null,
                             modifier = Modifier.weight(1f),
                             onClick = { onDismiss(); onOpenSleepTimer() }
@@ -242,14 +248,42 @@ fun PlayerMenuModal(
                         } else {
                             Spacer(modifier = Modifier.weight(1f))
                         }
-                        TrackMenuActionTile(
-                            icon = Icons.Default.DeleteOutline,
-                            title = "Delete Track",
-                            iconTint = OniSkin.colors.error,
-                            textColor = OniSkin.colors.error,
-                            modifier = Modifier.weight(1f),
-                            onClick = { onDismiss(); onDeleteClick() }
-                        )
+                        if (onOpenBookmarks != null) {
+                            TrackMenuActionTile(
+                                icon = Icons.Default.BookmarkBorder,
+                                title = if (bookmarkCount > 0) "Marks ($bookmarkCount)" else "Bookmarks",
+                                iconTint = if (bookmarkCount > 0) OniSkin.colors.primary else null,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onDismiss(); onOpenBookmarks() }
+                            )
+                        } else {
+                            TrackMenuActionTile(
+                                icon = Icons.Default.DeleteOutline,
+                                title = "Delete Track",
+                                iconTint = OniSkin.colors.error,
+                                textColor = OniSkin.colors.error,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onDismiss(); onDeleteClick() }
+                            )
+                        }
+                    }
+
+                    if (onOpenBookmarks != null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(OniSkin.spacing.sm)
+                        ) {
+                            TrackMenuActionTile(
+                                icon = Icons.Default.DeleteOutline,
+                                title = "Delete Track",
+                                iconTint = OniSkin.colors.error,
+                                textColor = OniSkin.colors.error,
+                                modifier = Modifier.weight(1f),
+                                onClick = { onDismiss(); onDeleteClick() }
+                            )
+                            Spacer(modifier = Modifier.weight(1f))
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }

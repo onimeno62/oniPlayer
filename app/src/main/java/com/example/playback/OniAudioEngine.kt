@@ -205,8 +205,14 @@ class OniAudioEngine private constructor(context: Context) {
         client.setQueue(list, idx, state.value.isPlaying)
     }
 
-    fun setPlaylist(list: List<SongEntity>, startIndex: Int, playImmediately: Boolean) {
-        client.setQueue(list, startIndex, playImmediately)
+    fun setPlaylist(
+        list: List<SongEntity>,
+        startIndex: Int,
+        playImmediately: Boolean,
+        shuffleEnabled: Boolean? = null,
+        shuffleType: ShuffleType? = null
+    ) {
+        client.setQueue(list, startIndex, playImmediately, shuffleEnabled, shuffleType)
     }
 
     fun addToQueue(song: SongEntity) {

@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -51,7 +53,9 @@ import com.example.playback.ShuffleType
 import com.example.ui.components.surface.OniSurface
 import com.example.ui.components.surface.OniSurfaceVariant
 import com.example.ui.components.music.OniArtwork
+import com.example.ui.library.hero.rememberHeroColors
 import com.example.ui.lyrics.LyricsHelper
+import com.example.ui.player.ArtworkEffectConfig
 import com.example.ui.player.AudioSpectrumVisualizer
 import com.example.ui.player.AudioVisualizerMode
 import com.example.ui.player.LyricLineMode
@@ -105,10 +109,13 @@ fun PlayerScreen(
     var showMenuModal by remember { mutableStateOf(false) }
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var showVisualizerPicker by remember { mutableStateOf(false) }
+    var showBookmarksDialog by remember { mutableStateOf(false) }
     var pendingVisualizerMode by remember { mutableStateOf<Int?>(null) }
 
     val audioVisualizerMode by viewModel.playerAudioVisualizer.collectAsStateWithLifecycle()
     val audioSessionId by viewModel.audioSessionId.collectAsStateWithLifecycle()
+    val allBookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val savedQueues by viewModel.savedQueues.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val visualizerPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val requestedMode = pendingVisualizerMode
@@ -127,6 +134,9 @@ fun PlayerScreen(
     val haptics = LocalHapticFeedback.current
     var songOffsetMs by remember { mutableStateOf(0L) }
     val currentSongId = uiState.currentSong?.id
+    val currentSongBookmarks = remember(allBookmarks, currentSongId) {
+        if (currentSongId == null) emptyList() else allBookmarks.filter { it.songId == currentSongId }
+    }
     LaunchedEffect(currentSongId) {
         songOffsetMs = if (currentSongId != null) {
             runCatching { com.example.data.preferences.LyricsSettingsStore.getSongOffsetMs(context, currentSongId).toLong() }.getOrDefault(0L)
@@ -285,7 +295,21 @@ fun PlayerScreen(
             onDismiss = { showMenuModal = false },
             loopStartMs = uiState.loopStartMs,
             loopEnabled = uiState.loopEnabled,
-            onToggleAbLoop = { triggerHaptic(); viewModel.toggleAbLoopPoint() }
+            onToggleAbLoop = { triggerHaptic(); viewModel.toggleAbLoopPoint() },
+            bookmarkCount = currentSongBookmarks.size,
+            onOpenBookmarks = if (song != null) { { showBookmarksDialog = true } } else null
+        )
+    }
+
+    if (showBookmarksDialog && song != null) {
+        PlayerBookmarksDialog(
+            songTitle = song.displayTitle,
+            currentPositionMs = uiState.position,
+            bookmarks = currentSongBookmarks,
+            onAddBookmark = { note -> viewModel.addBookmarkAtCurrentPosition(note) },
+            onJumpToBookmark = { bm -> viewModel.jumpToBookmark(bm) },
+            onDeleteBookmark = { id -> viewModel.deleteBookmark(id) },
+            onDismiss = { showBookmarksDialog = false }
         )
     }
 
@@ -338,6 +362,10 @@ fun PlayerScreen(
             onMoveInQueue = { fromIndex, toIndex ->
                 viewModel.moveInQueue(fromIndex, toIndex)
             },
+            savedQueues = savedQueues,
+            onSaveCurrentQueue = { name -> viewModel.saveCurrentQueue(name) },
+            onRestoreQueue = { snapshot -> viewModel.restoreSavedQueue(snapshot) },
+            onDeleteSavedQueue = { id -> viewModel.deleteSavedQueue(id) },
             onDismiss = { showQueueSheet = false }
         )
     }
@@ -432,20 +460,48 @@ fun PlayerContent(
 ) {
     val song = uiState.currentSong
     val reduceMotion = LocalReduceMotion.current
-    val artworkPulseScale = if (nowPlayingEffect >= 1 && uiState.isPlaying && !reduceMotion) {
-        val infinite = rememberInfiniteTransition(label = "artwork_living_pulse")
+    val effectParams = remember(nowPlayingEffect, uiState.isPlaying, reduceMotion) {
+        ArtworkEffectConfig.resolve(nowPlayingEffect, uiState.isPlaying, reduceMotion)
+    }
+    val infinite = if (effectParams.breathingEnabled) {
+        rememberInfiniteTransition(label = "artwork_living_pulse")
+    } else {
+        null
+    }
+    val artworkPulseScale = if (infinite != null) {
         val breath by infinite.animateFloat(
             initialValue = 1.0f,
-            targetValue = if (nowPlayingEffect == 2) 1.045f else 1.03f,
+            targetValue = effectParams.breathTargetScale,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 5200, easing = FastOutSlowInEasing),
+                animation = tween(durationMillis = 5600, easing = FastOutSlowInEasing),
                 repeatMode = AnimRepeatMode.Reverse
             ),
             label = "artwork_breath_scale"
         )
         breath
-    } else 1.0f
-    val showAmbientGlow = nowPlayingEffect == 2 && song != null
+    } else {
+        1.0f
+    }
+    val artworkParallaxY = if (infinite != null && effectParams.parallaxMaxPx > 0f) {
+        val drift by infinite.animateFloat(
+            initialValue = -effectParams.parallaxMaxPx,
+            targetValue = effectParams.parallaxMaxPx,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 7200, easing = FastOutSlowInEasing),
+                repeatMode = AnimRepeatMode.Reverse
+            ),
+            label = "artwork_parallax_y"
+        )
+        drift
+    } else {
+        0f
+    }
+    val ambientColors = rememberHeroColors(
+        artworkUri = if (effectParams.ambientGlowMidAlpha > 0f) song?.albumArtUri else null,
+        fallbackAccent = OniSkin.colors.primary
+    )
+    val ambientGlowColor = ambientColors.dominant
+    val showAmbientGlow = effectParams.ambientGlowMidAlpha > 0f && song != null
     val scrollState = rememberScrollState()
     val layoutDirection = LocalLayoutDirection.current
     val isRtl = layoutDirection == LayoutDirection.Rtl
@@ -564,21 +620,29 @@ fun PlayerContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(fallbackArtHeight)
+                                    .clipToBounds()
                             ) {
                                 if (audioVisualizerMode == AudioVisualizerMode.OFF.ordinal) {
-                                    OniArtwork(
-                                        artworkUri = song.albumArtUri,
-                                        contentDescription = "Album art for ${song.displayTitle}",
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer {
-                                                scaleX = artworkPulseScale
-                                                scaleY = artworkPulseScale
-                                            },
-                                        shape = RectangleShape,
-                                        elevation = 0.dp,
-                                        contentScale = ContentScale.Crop
-                                    )
+                                    Crossfade(
+                                        targetState = song.albumArtUri,
+                                        animationSpec = tween(durationMillis = effectParams.crossfadeDurationMs),
+                                        label = "fallback_artwork_crossfade"
+                                    ) { artworkUri ->
+                                        OniArtwork(
+                                            artworkUri = artworkUri,
+                                            contentDescription = "Album art for ${song.displayTitle}",
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    scaleX = artworkPulseScale
+                                                    scaleY = artworkPulseScale
+                                                    translationY = artworkParallaxY
+                                                },
+                                            shape = RectangleShape,
+                                            elevation = 0.dp,
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
                                 } else {
                                     AudioSpectrumVisualizer(
                                         mode = AudioVisualizerMode.entries.getOrElse(audioVisualizerMode) { AudioVisualizerMode.BARS },
@@ -711,6 +775,7 @@ fun PlayerContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f)
+                                    .clipToBounds()
                                     .pointerInput(uiState.position, uiState.duration, doubleTapSeekSeconds, isRtl) {
                                         detectTapGestures(
                                             onDoubleTap = { offset ->
@@ -741,19 +806,26 @@ fun PlayerContent(
                                     }
                             ) {
                                 if (audioVisualizerMode == AudioVisualizerMode.OFF.ordinal) {
-                                    OniArtwork(
-                                        artworkUri = song.albumArtUri,
-                                        contentDescription = "Album art for ${song.displayTitle}",
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer {
-                                                scaleX = artworkPulseScale
-                                                scaleY = artworkPulseScale
-                                            },
-                                        shape = RectangleShape,
-                                        elevation = 0.dp,
-                                        contentScale = ContentScale.Crop
-                                    )
+                                    Crossfade(
+                                        targetState = song.albumArtUri,
+                                        animationSpec = tween(durationMillis = effectParams.crossfadeDurationMs),
+                                        label = "portrait_artwork_crossfade"
+                                    ) { artworkUri ->
+                                        OniArtwork(
+                                            artworkUri = artworkUri,
+                                            contentDescription = "Album art for ${song.displayTitle}",
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    scaleX = artworkPulseScale
+                                                    scaleY = artworkPulseScale
+                                                    translationY = artworkParallaxY
+                                                },
+                                            shape = RectangleShape,
+                                            elevation = 0.dp,
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
                                 } else {
                                     AudioSpectrumVisualizer(
                                         mode = AudioVisualizerMode.entries.getOrElse(audioVisualizerMode) { AudioVisualizerMode.BARS },
@@ -786,8 +858,8 @@ fun PlayerContent(
                                         .background(
                                             Brush.verticalGradient(
                                                 0f to Color.Transparent,
-                                                0.18f to (if (showAmbientGlow) OniSkin.colors.primary.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.18f)),
-                                                0.36f to (if (showAmbientGlow) OniSkin.colors.primary.copy(alpha = 0.22f) else Color.Black.copy(alpha = 0.46f)),
+                                                0.18f to (if (showAmbientGlow) ambientGlowColor.copy(alpha = effectParams.ambientGlowTopAlpha) else Color.Black.copy(alpha = 0.18f)),
+                                                0.36f to (if (showAmbientGlow) ambientGlowColor.copy(alpha = effectParams.ambientGlowMidAlpha) else Color.Black.copy(alpha = 0.46f)),
                                                 0.56f to Color.Black.copy(alpha = 0.72f),
                                                 0.74f to Color.Black.copy(alpha = 0.91f),
                                                 0.88f to Color.Black.copy(alpha = 0.98f),
@@ -988,7 +1060,11 @@ fun PlayerContent(
                                     shuffleType = uiState.shuffleType,
                                     repeatMode = uiState.repeatMode,
                                     onSelectShuffleType = onSelectShuffleType,
-                                    onSelectRepeatMode = onSelectRepeatMode
+                                    onSelectRepeatMode = onSelectRepeatMode,
+                                    trackKey = song.id,
+                                    currentPositionMs = uiState.position,
+                                    durationMs = uiState.duration,
+                                    onSeek = onSeek
                                 )
 
                                 PlayerFeatureActions(
@@ -1145,7 +1221,11 @@ private fun PlayerControllerCard(
                 shuffleType = uiState.shuffleType,
                 repeatMode = uiState.repeatMode,
                 onSelectShuffleType = onSelectShuffleType,
-                onSelectRepeatMode = onSelectRepeatMode
+                onSelectRepeatMode = onSelectRepeatMode,
+                trackKey = uiState.currentSong?.id,
+                currentPositionMs = uiState.position,
+                durationMs = uiState.duration,
+                onSeek = onSeek
             )
         }
     }
