@@ -468,8 +468,8 @@ fun PlayerContent(
     } else {
         null
     }
-    val artworkPulseScale = if (infinite != null) {
-        val breath by infinite.animateFloat(
+    val artworkPulseScaleState = if (infinite != null) {
+        infinite.animateFloat(
             initialValue = 1.0f,
             targetValue = effectParams.breathTargetScale,
             animationSpec = infiniteRepeatable(
@@ -478,12 +478,11 @@ fun PlayerContent(
             ),
             label = "artwork_breath_scale"
         )
-        breath
     } else {
-        1.0f
+        null
     }
-    val artworkParallaxY = if (infinite != null && effectParams.parallaxMaxPx > 0f) {
-        val drift by infinite.animateFloat(
+    val artworkParallaxYState = if (infinite != null && effectParams.parallaxMaxPx > 0f) {
+        infinite.animateFloat(
             initialValue = -effectParams.parallaxMaxPx,
             targetValue = effectParams.parallaxMaxPx,
             animationSpec = infiniteRepeatable(
@@ -492,9 +491,8 @@ fun PlayerContent(
             ),
             label = "artwork_parallax_y"
         )
-        drift
     } else {
-        0f
+        null
     }
     val ambientColors = rememberHeroColors(
         artworkUri = if (effectParams.ambientGlowMidAlpha > 0f) song?.albumArtUri else null,
@@ -634,9 +632,10 @@ fun PlayerContent(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .graphicsLayer {
-                                                    scaleX = artworkPulseScale
-                                                    scaleY = artworkPulseScale
-                                                    translationY = artworkParallaxY
+                                                    val pulse = artworkPulseScaleState?.value ?: 1.0f
+                                                    scaleX = pulse
+                                                    scaleY = pulse
+                                                    translationY = artworkParallaxYState?.value ?: 0f
                                                 },
                                             shape = RectangleShape,
                                             elevation = 0.dp,
@@ -817,9 +816,10 @@ fun PlayerContent(
                                             modifier = Modifier
                                                 .fillMaxSize()
                                                 .graphicsLayer {
-                                                    scaleX = artworkPulseScale
-                                                    scaleY = artworkPulseScale
-                                                    translationY = artworkParallaxY
+                                                    val pulse = artworkPulseScaleState?.value ?: 1.0f
+                                                    scaleX = pulse
+                                                    scaleY = pulse
+                                                    translationY = artworkParallaxYState?.value ?: 0f
                                                 },
                                             shape = RectangleShape,
                                             elevation = 0.dp,

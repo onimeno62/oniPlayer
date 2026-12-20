@@ -569,4 +569,74 @@ class PlaybackQueueConsistencyTest {
         assertEquals(42_000L, saved?.positionMs)
         assertTrue(saved?.shuffleEnabled == true)
     }
+
+    @Test
+    fun earlyMutation_addToQueueAndRepeat_preventsRestoreFromOverwriting() = runBlocking {
+        persistence.save(
+            PersistedPlaybackState(
+                currentSongId = "song_1",
+                positionMs = 15_000L,
+                isPlaying = false,
+                shuffleEnabled = false,
+                shuffleMode = ShuffleMode.RANDOM,
+                repeatMode = RepeatMode.ALL,
+                queueIds = listOf("song_1", "song_2"),
+                currentIndex = 0
+            )
+        )
+
+        val freshController = PlaybackController(service)
+        try {
+            // Mutate immediately before asynchronous restorePlaybackState finishes
+            freshController.setRepeatMode(RepeatMode.ONE)
+            freshController.addToQueue("song_4")
+            kotlinx.coroutines.delay(200)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+            assertEquals(listOf("song_4"), freshController.state.value.queue.map { it.id })
+            assertEquals(RepeatMode.ONE, freshController.state.value.repeatMode)
+            val persisted = persistence.load()
+            assertEquals(listOf("song_4"), persisted?.queueIds)
+            assertEquals(RepeatMode.ONE, persisted?.repeatMode)
+        } finally {
+            freshController.release()
+        }
+    }
+
+    @Test
+    fun forceStopSimulation_persistsQueueWithoutLifecycleDestroyOrPersistStateNow() = runBlocking {
+        // Mutate queue and modes via suspend APIs; do NOT invoke persistStateNow(), onTaskRemoved(), or onDestroy().
+        controller.setQueue(listOf("song_1", "song_2", "song_3"), 1, false)
+        controller.addToQueue("song_4")
+        controller.moveInQueue(3, 0)
+        controller.setShuffle(true, ShuffleMode.RANDOM, type = ShuffleType.SONGS)
+
+        // Immediately inspect raw SharedPreferences persistence as if process was SIGKILLed / force-stopped.
+        val persistedAfterForceStop = persistence.load()
+        assertNotNull(persistedAfterForceStop)
+        assertEquals(listOf("song_4", "song_1", "song_2", "song_3"), persistedAfterForceStop?.queueIds)
+        assertEquals("song_2", persistedAfterForceStop?.currentSongId)
+        assertEquals(2, persistedAfterForceStop?.currentIndex)
+        assertTrue(persistedAfterForceStop?.shuffleEnabled == true)
+
+        // Relaunch a brand-new controller instance and verify paused restoration.
+        val relaunched = PlaybackController(service)
+        try {
+            val start = System.currentTimeMillis()
+            while (System.currentTimeMillis() - start < 2000) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                if (relaunched.state.value.queue.size == 4) break
+                kotlinx.coroutines.delay(20)
+            }
+            val restoredState = relaunched.state.value
+            assertEquals(listOf("song_4", "song_1", "song_2", "song_3"), restoredState.queue.map { it.id })
+            assertEquals("song_2", restoredState.currentSong?.id)
+            assertEquals(2, relaunched.player.currentMediaItemIndex)
+            assertTrue(restoredState.shuffleEnabled)
+            assertEquals(false, restoredState.isPlaying)
+            assertEquals(false, relaunched.player.playWhenReady)
+        } finally {
+            relaunched.release()
+        }
+    }
 }

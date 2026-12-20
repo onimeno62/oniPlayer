@@ -17,6 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -102,63 +104,70 @@ class PlaybackControllerClient(context: Context) {
             if (command.customAction == "STATE_CHANGED") {
                 val revision = args.getLong("state_revision", 0L)
                 scope.launch {
-                    commandMutex.withLock {
-                        stateMutex.withLock {
-                            if (revision > 0L && revision < lastAppliedRevision) return@withLock
+                    stateMutex.withLock {
+                        if (revision > 0L && revision <= lastAppliedRevision) return@withLock
 
-                            val shuffle = args.getBoolean(
-                                PlaybackController.SHUFFLE_ENABLED,
-                                _state.value.shuffleEnabled
-                            )
-                            val shuffleModeOrdinal = args.getInt(
-                                PlaybackController.SHUFFLE_MODE,
-                                _state.value.shuffleMode.ordinal
-                            )
-                            val shuffleTypeOrdinal = args.getInt(
-                                PlaybackController.SHUFFLE_TYPE,
-                                _state.value.shuffleType.ordinal
-                            )
-                            val repeatModeOrdinal = args.getInt(
-                                PlaybackController.REPEAT_MODE,
-                                _state.value.repeatMode.ordinal
-                            )
-                            val isPlaying = args.getBoolean("is_playing", _state.value.isPlaying)
-                            val isPreparing = args.getBoolean("is_preparing", _state.value.isPreparing)
-                            val pos = args.getLong("position_ms", _state.value.positionMs)
-                            val duration = args.getLong("duration_ms", _state.value.durationMs)
-                            val bufferedPos = args.getLong(
-                                "buffered_position_ms",
-                                _state.value.bufferedPositionMs
-                            )
-                            val beatEnergy = args.getFloat("beat_energy", _state.value.beatEnergy)
-                            val countdown = args.getInt("auto_next_countdown", -1)
-                                .let { if (it <= 0) null else it }
-                            val currentId = args.getString("current_song_id")
-                            val queueIds = args.getStringArrayList("queue_ids") ?: emptyList<String>()
-                            val audioSessionId = args.getInt("audio_session_id", _state.value.audioSessionId)
-                            val loopStartMs = args.getLong(PlaybackController.LOOP_START_MS, -1L).takeIf { it >= 0L }
-                            val loopEndMs = args.getLong(PlaybackController.LOOP_END_MS, -1L).takeIf { it >= 0L }
-                            val loopEnabled = args.getBoolean(PlaybackController.LOOP_ENABLED, false)
+                        val shuffle = args.getBoolean(
+                            PlaybackController.SHUFFLE_ENABLED,
+                            _state.value.shuffleEnabled
+                        )
+                        val shuffleModeOrdinal = args.getInt(
+                            PlaybackController.SHUFFLE_MODE,
+                            _state.value.shuffleMode.ordinal
+                        )
+                        val shuffleTypeOrdinal = args.getInt(
+                            PlaybackController.SHUFFLE_TYPE,
+                            _state.value.shuffleType.ordinal
+                        )
+                        val repeatModeOrdinal = args.getInt(
+                            PlaybackController.REPEAT_MODE,
+                            _state.value.repeatMode.ordinal
+                        )
+                        val isPlaying = args.getBoolean("is_playing", _state.value.isPlaying)
+                        val isPreparing = args.getBoolean("is_preparing", _state.value.isPreparing)
+                        val pos = args.getLong("position_ms", _state.value.positionMs)
+                        val duration = args.getLong("duration_ms", _state.value.durationMs)
+                        val bufferedPos = args.getLong(
+                            "buffered_position_ms",
+                            _state.value.bufferedPositionMs
+                        )
+                        val beatEnergy = args.getFloat("beat_energy", _state.value.beatEnergy)
+                        val countdown = args.getInt("auto_next_countdown", -1)
+                            .let { if (it <= 0) null else it }
+                        val currentId = args.getString("current_song_id")
+                        val queueIds = args.getStringArrayList("queue_ids") ?: emptyList<String>()
+                        val audioSessionId = args.getInt("audio_session_id", _state.value.audioSessionId)
+                        val loopStartMs = args.getLong(PlaybackController.LOOP_START_MS, -1L).takeIf { it >= 0L }
+                        val loopEndMs = args.getLong(PlaybackController.LOOP_END_MS, -1L).takeIf { it >= 0L }
+                        val loopEnabled = args.getBoolean(PlaybackController.LOOP_ENABLED, false)
 
-                            val (currentSongEntity, queueSongs) = withContext(Dispatchers.IO) {
-                                val dao = database.songDao()
-                                val current = currentId?.let { dao.getSongById(it) }
-                                val songs = if (queueIds == cachedQueueIds) {
-                                    cachedQueueSongs.map {
-                                        if (it.id == currentId && current != null) current else it
-                                    }
-                                } else {
-                                    val byId = dao.getSongsByIds(queueIds).associateBy { it.id }
-                                    val fetched = queueIds.mapNotNull { byId[it] }
-                                    cachedQueueIds = queueIds
-                                    cachedQueueSongs = fetched
-                                    fetched
-                                }
-                                current to songs
+                        val cacheHit = queueIds == cachedQueueIds
+                        val cachedSnapshot = if (cacheHit) cachedQueueSongs else emptyList()
+
+                        val (currentSongEntity, fetchedQueue) = withContext(Dispatchers.IO) {
+                            val dao = database.songDao()
+                            val current = currentId?.let { dao.getSongById(it) }
+                            val fetched = if (cacheHit) {
+                                null
+                            } else {
+                                val byId = dao.getSongsByIds(queueIds).associateBy { it.id }
+                                queueIds.mapNotNull { byId[it] }
                             }
+                            current to fetched
+                        }
 
-                            if (revision > 0L && revision < lastAppliedRevision) return@withLock
-                            if (revision > 0L) lastAppliedRevision = revision
+                        if (revision > 0L && revision <= lastAppliedRevision) return@withLock
+                        if (revision > 0L) lastAppliedRevision = revision
+
+                        val queueSongs = if (fetchedQueue != null) {
+                            cachedQueueIds = queueIds
+                            cachedQueueSongs = fetchedQueue
+                            fetchedQueue
+                        } else {
+                            cachedSnapshot.map {
+                                if (it.id == currentId && currentSongEntity != null) currentSongEntity else it
+                            }
+                        }
 
                             val currentController = this@PlaybackControllerClient.controller
 
@@ -220,7 +229,6 @@ class PlaybackControllerClient(context: Context) {
                                 loopEndMs = loopEndMs,
                                 loopEnabled = loopEnabled
                             )
-                        }
                     }
                 }
             }
@@ -255,7 +263,7 @@ class PlaybackControllerClient(context: Context) {
             }
 
         scope.launch {
-            while (true) {
+            while (currentCoroutineContext().isActive) {
                 val c = controller
                 if (c != null && c.isPlaying) {
                     val position = c.currentPosition.coerceAtLeast(0)
@@ -316,21 +324,27 @@ class PlaybackControllerClient(context: Context) {
 
         scope.launch {
             stateMutex.withLock {
-                val (currentSongEntity, queueSongs) = withContext(Dispatchers.IO) {
+                val cacheHit = ids == cachedQueueIds && cachedQueueSongs.isNotEmpty()
+                val cachedSnapshot = if (cacheHit) cachedQueueSongs else emptyList()
+                val (currentSongEntity, fetchedQueue) = withContext(Dispatchers.IO) {
                     val dao = database.songDao()
                     val current = currentId?.let { dao.getSongById(it) }
-                    val songs = if (ids == cachedQueueIds && cachedQueueSongs.isNotEmpty()) {
-                        cachedQueueSongs.map {
-                            if (it.id == currentId && current != null) current else it
-                        }
+                    val fetched = if (cacheHit) {
+                        null
                     } else {
                         val byId = dao.getSongsByIds(ids).associateBy { it.id }
-                        val fetched = ids.mapNotNull { byId[it] }
-                        cachedQueueIds = ids
-                        cachedQueueSongs = fetched
-                        fetched
+                        ids.mapNotNull { byId[it] }
                     }
-                    current to songs
+                    current to fetched
+                }
+                val queueSongs = if (fetchedQueue != null) {
+                    cachedQueueIds = ids
+                    cachedQueueSongs = fetchedQueue
+                    fetchedQueue
+                } else {
+                    cachedSnapshot.map {
+                        if (it.id == currentId && currentSongEntity != null) currentSongEntity else it
+                    }
                 }
 
                 val latest = controller ?: return@withLock

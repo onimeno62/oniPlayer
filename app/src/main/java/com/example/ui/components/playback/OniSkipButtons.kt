@@ -135,15 +135,18 @@ private fun OniSkipButton(
                     activeHoldJob = holdJob
 
                     val up = waitForUpOrCancellation()
+                    val stillActive = activeHoldJob === holdJob
                     holdJob.cancel()
-                    if (activeHoldJob === holdJob) {
+                    if (stillActive) {
                         activeHoldJob = null
                     }
 
                     if (didHoldSeek) {
-                        currentOnHoldSeekActiveChanged?.invoke(false, 1f)
+                        if (stillActive) {
+                            currentOnHoldSeekActiveChanged?.invoke(false, 1f)
+                        }
                         up?.consume()
-                    } else if (up != null && currentEnabled) {
+                    } else if (up != null && currentEnabled && stillActive) {
                         currentOnClick()
                     }
 

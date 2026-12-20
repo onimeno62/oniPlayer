@@ -565,7 +565,7 @@ class PlaybackController(private val service: MediaSessionService) {
             scope.launch { recordPlay(startId) }
         } else player.pause()
         publish(currentQueue())
-        savePlaybackState()
+        savePlaybackStateAndAwait()
     }
 
     suspend fun playSong(id: String) {
@@ -586,7 +586,7 @@ class PlaybackController(private val service: MediaSessionService) {
             player.seekTo(index, 0L)
             player.play()
             scope.launch { recordPlay(id) }
-            savePlaybackState()
+            savePlaybackStateAndAwait()
             return
         }
         val song = withContext(Dispatchers.IO) {
@@ -608,7 +608,7 @@ class PlaybackController(private val service: MediaSessionService) {
         player.play()
         scope.launch { recordPlay(id) }
         publish()
-        savePlaybackState()
+        savePlaybackStateAndAwait()
     }
 
     fun pause() {
@@ -686,6 +686,7 @@ class PlaybackController(private val service: MediaSessionService) {
     ) {
         if (isReleased) return
         hasExplicitCommand.set(true)
+        isRestoring.set(false)
         val wasShuffleAll = shuffleEnabled && shuffleType == ShuffleType.ALL
         val willShuffleAll = enabled && type == ShuffleType.ALL
         shuffleEnabled = enabled
@@ -718,7 +719,7 @@ class PlaybackController(private val service: MediaSessionService) {
             player.setShuffleModeEnabled(enabled)
         }
         publish(currentQueue())
-        savePlaybackState()
+        savePlaybackStateAndAwait()
     }
 
     private suspend fun expandToLibrary() {
@@ -775,6 +776,8 @@ class PlaybackController(private val service: MediaSessionService) {
 
     suspend fun addToQueue(id: String) {
         if (isReleased) return
+        hasExplicitCommand.set(true)
+        isRestoring.set(false)
         val song = withContext(Dispatchers.IO) {
             if (isReleased) return@withContext null
             dao.getSongById(id)
@@ -783,21 +786,27 @@ class PlaybackController(private val service: MediaSessionService) {
         baseQueue = baseQueue + song
         player.addMediaItem(mediaItem(song))
         publish(currentQueue())
-        savePlaybackState()
+        savePlaybackStateAndAwait()
     }
 
-    /** Reorders the active Media3 playlist without interrupting the current track. */
+    /** Stops playback, clears the active queue, persists the cleared state, and stops the service. */
     private fun endPlaybackSession() {
         if (isReleased) return
+        hasExplicitCommand.set(true)
+        isRestoring.set(false)
         player.stop()
         player.clearMediaItems()
         baseQueue = emptyList()
         publish(emptyList())
+        persistStateNow()
         service.stopSelf()
     }
 
+    /** Reorders the active Media3 playlist without interrupting the current track. */
     suspend fun moveInQueue(fromIndex: Int, toIndex: Int) {
         if (isReleased) return
+        hasExplicitCommand.set(true)
+        isRestoring.set(false)
         val count = player.mediaItemCount
         if (fromIndex !in 0 until count || toIndex !in 0 until count || fromIndex == toIndex) return
         player.moveMediaItem(fromIndex, toIndex)
@@ -805,12 +814,14 @@ class PlaybackController(private val service: MediaSessionService) {
         val byId = baseQueue.associateBy { it.id }
         baseQueue = reorderedIds.mapNotNull { byId[it] }
         publish(currentQueue())
-        savePlaybackState()
+        savePlaybackStateAndAwait()
     }
 
     /** Removes a song from the queue. If it's currently playing, advances to next. */
     suspend fun removeFromQueue(id: String) {
         if (isReleased) return
+        hasExplicitCommand.set(true)
+        isRestoring.set(false)
         val index = indexOf(id)
         if (index < 0) return
         val isCurrentlyPlaying = player.currentMediaItem?.mediaId == id
@@ -831,12 +842,14 @@ class PlaybackController(private val service: MediaSessionService) {
             player.removeMediaItem(index)
         }
         publish(currentQueue())
-        savePlaybackState()
+        savePlaybackStateAndAwait()
     }
 
     suspend fun playNext(id: String) {
         val currentId = player.currentMediaItem?.mediaId ?: if (player.mediaItemCount > 0) _state.value.currentSong?.id else null
         if (isReleased || id == currentId) return
+        hasExplicitCommand.set(true)
+        isRestoring.set(false)
         val song = withContext(Dispatchers.IO) {
             if (isReleased) return@withContext null
             dao.getSongById(id)
@@ -859,7 +872,7 @@ class PlaybackController(private val service: MediaSessionService) {
         }
         player.addMediaItem(insertIndex, mediaItem(song))
         publish(currentQueue())
-        savePlaybackState()
+        savePlaybackStateAndAwait()
     }
 
     suspend fun updateSong(id: String) {
@@ -899,6 +912,8 @@ class PlaybackController(private val service: MediaSessionService) {
 
     fun setRepeatMode(mode: RepeatMode) {
         if (isReleased) return
+        hasExplicitCommand.set(true)
+        isRestoring.set(false)
         repeatMode = mode
         applyRepeatMode()
         publish()
@@ -1163,6 +1178,16 @@ class PlaybackController(private val service: MediaSessionService) {
         val snapshot = capturePersistedSnapshot()
         scope.launch(Dispatchers.IO) {
             if (isReleased || revision != persistenceRevision.get()) return@launch
+            persistence.save(snapshot)
+        }
+    }
+
+    private suspend fun savePlaybackStateAndAwait() {
+        if (isReleased || isRestoring.get()) return
+        val revision = persistenceRevision.incrementAndGet()
+        val snapshot = capturePersistedSnapshot()
+        withContext(Dispatchers.IO) {
+            if (isReleased || revision != persistenceRevision.get()) return@withContext
             persistence.save(snapshot)
         }
     }
