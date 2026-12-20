@@ -1,6 +1,6 @@
 name: Experimental APK Release
 
-# Keep releases gated to an explicit workflow change or manual dispatch.
+# Explicitly retriggered for a fresh Phase 2 QA APK from the current main branch.
 on:
   push:
     branches: [main]
