@@ -2,7 +2,26 @@ package com.example.playback
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
+import com.example.data.database.SongDao
+import com.example.data.entity.SongEntity
 import org.json.JSONArray
+
+/**
+ * Loads songs from Room in SQLite-safe batches (<= 900 bind variables per query)
+ * so large persisted or active queues never throw SQLiteException.
+ */
+internal suspend fun loadSongsByIdsChunked(dao: SongDao, ids: List<String>, chunkSize: Int = 900): List<SongEntity> {
+    if (ids.isEmpty()) return emptyList()
+    val uniqueIds = ids.distinct()
+    val byId = LinkedHashMap<String, SongEntity>(uniqueIds.size)
+    for (batch in uniqueIds.chunked(chunkSize)) {
+        for (song in dao.getSongsByIds(batch)) {
+            byId[song.id] = song
+        }
+    }
+    return ids.mapNotNull { byId[it] }
+}
 
 /**
  * Immutable representation of persisted playback information.
@@ -30,6 +49,7 @@ data class PersistedPlaybackState(
 class PlaybackPersistence(context: Context) {
 
     companion object {
+        const val DIAG_TAG = "OniQueueRestore"
         const val PREFS_NAME = "playback_persistence"
         const val KEY_CURRENT_SONG_ID = "current_song_id"
         const val KEY_POSITION = "position"
@@ -59,7 +79,7 @@ class PlaybackPersistence(context: Context) {
                     !state.currentSongId.isNullOrEmpty() -> state.queueIds.indexOf(state.currentSongId)
                     else -> -1
                 }
-                prefs.edit()
+                val committed = prefs.edit()
                     .putString(KEY_CURRENT_SONG_ID, state.currentSongId ?: "")
                     .putLong(KEY_POSITION, state.positionMs.coerceAtLeast(0L))
                     .putBoolean(KEY_IS_PLAYING, state.isPlaying)
@@ -71,8 +91,12 @@ class PlaybackPersistence(context: Context) {
                     .putString(KEY_PRE_SHUFFLE_ALL_QUEUE_IDS, serializeQueueIds(state.preShuffleAllQueueIds))
                     .putInt(KEY_CURRENT_INDEX, resolvedIndex)
                     .commit()
-            } catch (_: Exception) {
-                // Failures in persistence must never crash playback
+                Log.d(
+                    DIAG_TAG,
+                    "[A] persist.save committed=$committed queueCount=${state.queueIds.size} currentId=${state.currentSongId} idx=$resolvedIndex posMs=${state.positionMs.coerceAtLeast(0L)} shuffle=${state.shuffleEnabled}/${state.shuffleMode}/${state.shuffleType} repeat=${state.repeatMode}"
+                )
+            } catch (t: Exception) {
+                Log.e(DIAG_TAG, "[A] persist.save failed: ${t.javaClass.simpleName}: ${t.message}")
             }
         }
     }
@@ -87,7 +111,9 @@ class PlaybackPersistence(context: Context) {
                 prefs.edit()
                     .putLong(KEY_POSITION, positionMs.coerceAtLeast(0L))
                     .commit()
-            } catch (_: Exception) {}
+            } catch (t: Exception) {
+                Log.e(DIAG_TAG, "[A] persist.savePosition failed: ${t.javaClass.simpleName}: ${t.message}")
+            }
         }
     }
 
@@ -102,6 +128,7 @@ class PlaybackPersistence(context: Context) {
                 val queueIds = deserializeQueueIds(queueIdsStr)
 
                 if (currentSongId == null && queueIds.isEmpty()) {
+                    Log.d(DIAG_TAG, "[B] persist.load empty (no saved queue or currentSongId)")
                     return@synchronized null
                 }
 
@@ -117,7 +144,7 @@ class PlaybackPersistence(context: Context) {
                 val preShuffleAll = deserializeQueueIds(prefs.getString(KEY_PRE_SHUFFLE_ALL_QUEUE_IDS, null))
                 val savedIndex = prefs.getInt(KEY_CURRENT_INDEX, -1)
 
-                PersistedPlaybackState(
+                val loaded = PersistedPlaybackState(
                     currentSongId = currentSongId,
                     positionMs = position,
                     isPlaying = isPlaying,
@@ -129,7 +156,13 @@ class PlaybackPersistence(context: Context) {
                     preShuffleAllQueueIds = preShuffleAll,
                     currentIndex = savedIndex
                 )
-            } catch (_: Exception) {
+                Log.d(
+                    DIAG_TAG,
+                    "[B] persist.load queueCount=${loaded.queueIds.size} currentId=${loaded.currentSongId} idx=${loaded.currentIndex} posMs=${loaded.positionMs} shuffle=${loaded.shuffleEnabled}/${loaded.shuffleMode}/${loaded.shuffleType} repeat=${loaded.repeatMode}"
+                )
+                loaded
+            } catch (t: Exception) {
+                Log.e(DIAG_TAG, "[B] persist.load failed: ${t.javaClass.simpleName}: ${t.message}")
                 null
             }
         }
@@ -142,7 +175,10 @@ class PlaybackPersistence(context: Context) {
         synchronized(writeLock) {
             try {
                 prefs.edit().clear().commit()
-            } catch (_: Exception) {}
+                Log.d(DIAG_TAG, "[E] persist.clear committed")
+            } catch (t: Exception) {
+                Log.e(DIAG_TAG, "[E] persist.clear failed: ${t.javaClass.simpleName}: ${t.message}")
+            }
         }
     }
 

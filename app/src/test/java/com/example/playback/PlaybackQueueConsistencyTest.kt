@@ -639,4 +639,284 @@ class PlaybackQueueConsistencyTest {
             relaunched.release()
         }
     }
+
+    private suspend fun awaitRestoreComplete(
+        target: PlaybackController,
+        timeoutMs: Long = 2000L
+    ) {
+        val start = System.currentTimeMillis()
+        while (System.currentTimeMillis() - start < timeoutMs) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            if (target.isRestoreComplete) return
+            kotlinx.coroutines.delay(20)
+        }
+    }
+
+    @Test
+    fun regression1_persistQueue_recreateServiceAndController_restoresQueuePaused() = runBlocking {
+        controller.setQueue(listOf("song_1", "song_2", "song_3"), 1, false)
+        controller.seek(23_456L)
+        controller.setRepeatMode(RepeatMode.ONE)
+        controller.setShuffle(true, ShuffleMode.FAVORITES_BOOST, type = ShuffleType.SONGS)
+        controller.persistStateNow(reason = "test_flush")
+
+        controller.release()
+        val recreatedService = Robolectric.buildService(MusicPlaybackService::class.java).get()
+        val recreatedController = PlaybackController(recreatedService)
+        try {
+            awaitRestoreComplete(recreatedController)
+            val state = recreatedController.state.value
+            assertEquals(listOf("song_1", "song_2", "song_3"), state.queue.map { it.id })
+            assertEquals("song_2", state.currentSong?.id)
+            assertEquals(1, recreatedController.player.currentMediaItemIndex)
+            assertEquals(23_456L, state.positionMs)
+            assertTrue(state.shuffleEnabled)
+            assertEquals(ShuffleMode.FAVORITES_BOOST, state.shuffleMode)
+            assertEquals(RepeatMode.ONE, state.repeatMode)
+            assertEquals(false, state.isPlaying)
+            assertEquals(false, recreatedController.player.playWhenReady)
+        } finally {
+            recreatedController.release()
+        }
+    }
+
+    @Test
+    fun regression2_startupShuffleBeforeRestore_preservesQueueAndAppliesShuffleOverride() = runBlocking {
+        persistence.save(
+            PersistedPlaybackState(
+                currentSongId = "song_2",
+                positionMs = 12_000L,
+                isPlaying = true,
+                shuffleEnabled = false,
+                shuffleMode = ShuffleMode.RANDOM,
+                repeatMode = RepeatMode.ALL,
+                queueIds = listOf("song_1", "song_2", "song_3"),
+                currentIndex = 1
+            )
+        )
+
+        val fresh = PlaybackController(service)
+        try {
+            fresh.setShuffle(true, ShuffleMode.DISCOVER, ShuffleType.SONGS)
+            awaitRestoreComplete(fresh)
+
+            val state = fresh.state.value
+            assertEquals(listOf("song_1", "song_2", "song_3"), state.queue.map { it.id })
+            assertEquals("song_2", state.currentSong?.id)
+            assertTrue(state.shuffleEnabled)
+            assertTrue(fresh.player.shuffleModeEnabled)
+            assertEquals(ShuffleMode.DISCOVER, state.shuffleMode)
+            assertEquals(false, state.isPlaying)
+            assertEquals(listOf("song_1", "song_2", "song_3"), persistence.load()?.queueIds)
+            assertTrue(persistence.load()?.shuffleEnabled == true)
+        } finally {
+            fresh.release()
+        }
+    }
+
+    @Test
+    fun regression3_startupRepeatBeforeRestore_preservesQueueAndAppliesRepeatOverride() = runBlocking {
+        persistence.save(
+            PersistedPlaybackState(
+                currentSongId = "song_3",
+                positionMs = 30_000L,
+                isPlaying = false,
+                shuffleEnabled = false,
+                shuffleMode = ShuffleMode.RANDOM,
+                repeatMode = RepeatMode.ALL,
+                queueIds = listOf("song_1", "song_2", "song_3"),
+                currentIndex = 2
+            )
+        )
+
+        val fresh = PlaybackController(service)
+        try {
+            fresh.setRepeatMode(RepeatMode.SINGLE)
+            awaitRestoreComplete(fresh)
+
+            val state = fresh.state.value
+            assertEquals(listOf("song_1", "song_2", "song_3"), state.queue.map { it.id })
+            assertEquals("song_3", state.currentSong?.id)
+            assertEquals(RepeatMode.SINGLE, state.repeatMode)
+            assertEquals(false, state.isPlaying)
+            assertEquals(listOf("song_1", "song_2", "song_3"), persistence.load()?.queueIds)
+            assertEquals(RepeatMode.SINGLE, persistence.load()?.repeatMode)
+        } finally {
+            fresh.release()
+        }
+    }
+
+    @Test
+    fun regression4_bothShuffleAndRepeatBeforeRestore_preservesQueueAndAppliesBothOverrides() = runBlocking {
+        persistence.save(
+            PersistedPlaybackState(
+                currentSongId = "song_2",
+                positionMs = 45_000L,
+                isPlaying = true,
+                shuffleEnabled = false,
+                shuffleMode = ShuffleMode.RANDOM,
+                repeatMode = RepeatMode.ALL,
+                queueIds = listOf("song_1", "song_2", "song_3", "song_4"),
+                currentIndex = 1
+            )
+        )
+
+        val fresh = PlaybackController(service)
+        try {
+            fresh.setShuffle(true, ShuffleMode.FAVORITES_BOOST, ShuffleType.SONGS)
+            fresh.setRepeatMode(RepeatMode.ONE)
+            awaitRestoreComplete(fresh)
+
+            val state = fresh.state.value
+            assertEquals(listOf("song_1", "song_2", "song_3", "song_4"), state.queue.map { it.id })
+            assertEquals("song_2", state.currentSong?.id)
+            assertEquals(1, fresh.player.currentMediaItemIndex)
+            assertEquals(45_000L, state.positionMs)
+            assertTrue(state.shuffleEnabled)
+            assertEquals(ShuffleMode.FAVORITES_BOOST, state.shuffleMode)
+            assertEquals(RepeatMode.ONE, state.repeatMode)
+            assertEquals(false, state.isPlaying)
+        } finally {
+            fresh.release()
+        }
+    }
+
+    @Test
+    fun regression5_earlyExplicitSetQueueDuringRestore_supersedesWithoutDeadlock() = runBlocking {
+        persistence.save(
+            PersistedPlaybackState(
+                currentSongId = "song_1",
+                positionMs = 10_000L,
+                isPlaying = false,
+                shuffleEnabled = false,
+                shuffleMode = ShuffleMode.RANDOM,
+                repeatMode = RepeatMode.ALL,
+                queueIds = listOf("song_1", "song_2"),
+                currentIndex = 0
+            )
+        )
+
+        val fresh = PlaybackController(service)
+        try {
+            fresh.setQueue(listOf("song_3", "song_4"), 1, false)
+            awaitRestoreComplete(fresh)
+
+            assertEquals(listOf("song_3", "song_4"), fresh.state.value.queue.map { it.id })
+            assertEquals("song_4", fresh.state.value.currentSong?.id)
+            assertTrue(fresh.isRestoreComplete)
+            assertEquals(listOf("song_3", "song_4"), persistence.load()?.queueIds)
+            assertEquals("song_4", persistence.load()?.currentSongId)
+        } finally {
+            fresh.release()
+        }
+    }
+
+    @Test
+    fun regression6_emptyStartupStateChangedAfterRestore_doesNotDiscardRestoredQueue() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val client = PlaybackControllerClient(context)
+        try {
+            val restoredArgs = android.os.Bundle().apply {
+                putLong("state_revision", 2L)
+                putBoolean(PlaybackController.RESTORE_COMPLETE, true)
+                putBoolean(PlaybackController.EXPLICITLY_EMPTY, false)
+                putString("current_song_id", "song_2")
+                putStringArrayList("queue_ids", arrayListOf("song_1", "song_2", "song_3"))
+                putLong("position_ms", 19_000L)
+                putBoolean("is_playing", false)
+                putBoolean(PlaybackController.SHUFFLE_ENABLED, true)
+                putInt(PlaybackController.REPEAT_MODE, RepeatMode.ONE.ordinal)
+            }
+            client.applyStateChanged(restoredArgs)
+
+            assertEquals(listOf("song_1", "song_2", "song_3"), client.state.value.queue.map { it.id })
+            assertEquals("song_2", client.state.value.currentSong?.id)
+            assertTrue(client.initialSyncCompleted.value)
+
+            // Higher-revision non-explicit empty startup snapshot must be ignored.
+            val emptyStartupArgs = android.os.Bundle().apply {
+                putLong("state_revision", 3L)
+                putBoolean(PlaybackController.RESTORE_COMPLETE, false)
+                putBoolean(PlaybackController.EXPLICITLY_EMPTY, false)
+                putString("current_song_id", null)
+                putStringArrayList("queue_ids", arrayListOf())
+            }
+            client.applyStateChanged(emptyStartupArgs)
+
+            assertEquals(listOf("song_1", "song_2", "song_3"), client.state.value.queue.map { it.id })
+            assertEquals("song_2", client.state.value.currentSong?.id)
+            assertTrue(client.state.value.shuffleEnabled)
+            assertEquals(RepeatMode.ONE, client.state.value.repeatMode)
+        } finally {
+            client.release()
+        }
+    }
+
+    @Test
+    fun regression7_processRecreationWithoutLifecycleCallbacks_restoresQueue() = runBlocking {
+        controller.setQueue(listOf("song_2", "song_4", "song_1"), 0, false)
+        controller.playNext("song_3")
+        // Do NOT call persistStateNow(), onTaskRemoved(), or onDestroy().
+        // Immediately drop reference and create a brand-new service + controller instance.
+        val recreatedService = Robolectric.buildService(MusicPlaybackService::class.java).get()
+        val recreated = PlaybackController(recreatedService)
+        try {
+            awaitRestoreComplete(recreated)
+            assertEquals(listOf("song_2", "song_3", "song_4", "song_1"), recreated.state.value.queue.map { it.id })
+            assertEquals("song_2", recreated.state.value.currentSong?.id)
+            assertEquals(false, recreated.state.value.isPlaying)
+        } finally {
+            recreated.release()
+        }
+    }
+
+    @Test
+    fun regression9_emptyUnClearedController_doesNotOverwriteValidPersistedQueue() = runBlocking {
+        val validSnapshot = PersistedPlaybackState(
+            currentSongId = "song_2",
+            positionMs = 33_000L,
+            isPlaying = false,
+            shuffleEnabled = true,
+            shuffleMode = ShuffleMode.RANDOM,
+            repeatMode = RepeatMode.ALL,
+            queueIds = listOf("song_1", "song_2", "song_3"),
+            currentIndex = 1
+        )
+        persistence.save(validSnapshot)
+
+        // Controller starts empty; guard must refuse non-explicit empty write.
+        controller.persistStateNow(allowEmpty = false, reason = "accidental_empty_test")
+
+        val afterGuard = persistence.load()
+        assertNotNull(afterGuard)
+        assertEquals(listOf("song_1", "song_2", "song_3"), afterGuard?.queueIds)
+        assertEquals("song_2", afterGuard?.currentSongId)
+        assertEquals(33_000L, afterGuard?.positionMs)
+    }
+
+    @Test
+    fun regression10_loadSongsByIdsChunked_handlesOver999IdsWithoutSqliteException() = runBlocking {
+        val largeCatalog = (1..1050).map { i ->
+            SongEntity(
+                id = "bulk_$i",
+                title = "Bulk $i",
+                artist = "Artist",
+                album = "Album",
+                genre = "Test",
+                duration = 1000L,
+                filePath = "/storage/emulated/0/Music/bulk_$i.mp3",
+                albumArtUri = null,
+                playCount = 0,
+                isFavorite = false
+            )
+        }
+        database.songDao().insertSongs(largeCatalog)
+        val requestedIds = largeCatalog.map { it.id }.reversed()
+
+        val loaded = loadSongsByIdsChunked(database.songDao(), requestedIds)
+        assertEquals(1050, loaded.size)
+        assertEquals("bulk_1050", loaded.first().id)
+        assertEquals("bulk_1", loaded.last().id)
+    }
 }
+

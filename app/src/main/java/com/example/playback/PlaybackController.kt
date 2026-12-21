@@ -115,8 +115,11 @@ class PlaybackController(private val service: MediaSessionService) {
         const val LOOP_END_MS = "loop_end_ms"
         const val LOOP_ENABLED = "loop_enabled"
         const val SLEEP_FADE_VOLUME = "sleep_fade_volume"
+        const val RESTORE_COMPLETE = "restore_complete"
+        const val EXPLICITLY_EMPTY = "explicitly_empty"
 
         private const val RESTART_ON_PREVIOUS_THRESHOLD_MS = 3_000L
+        private const val DIAG_TAG = PlaybackPersistence.DIAG_TAG
     }
 
     private val context: Context = service.applicationContext
@@ -127,9 +130,14 @@ class PlaybackController(private val service: MediaSessionService) {
     internal val commandMutex = Mutex()
     private val _isReleased = AtomicBoolean(false)
     private val isRestoring = AtomicBoolean(true)
-    private val hasExplicitCommand = AtomicBoolean(false)
+    private val restorationFinished = AtomicBoolean(false)
+    private val hasExplicitQueueCommand = AtomicBoolean(false)
+    private val queueExplicitlyCleared = AtomicBoolean(false)
+    @Volatile private var pendingShuffleOverride: Triple<Boolean, ShuffleMode, ShuffleType>? = null
+    @Volatile private var pendingRepeatOverride: RepeatMode? = null
     private val persistenceRevision = AtomicLong(0L)
     val isReleased: Boolean get() = _isReleased.get()
+    val isRestoreComplete: Boolean get() = restorationFinished.get()
     private val playbackDelayController = PlaybackDelayController(
         scope = scope,
         onDelayFinished = {
@@ -352,20 +360,20 @@ class PlaybackController(private val service: MediaSessionService) {
             publish()
         }
         override fun onRepeatModeChanged(playerRepeatMode: Int) {
-            if (isReleased) return
+            if (isReleased || isRestoring.get()) return
             val reconciled = RepeatMode.reconcile(playerRepeatMode, repeatMode, keepAllWhenOff = playbackDelayController.hasDelay)
             if (reconciled != repeatMode) {
                 repeatMode = reconciled
                 player.pauseAtEndOfMediaItems = repeatMode == RepeatMode.SINGLE
             }
             publish()
-            savePlaybackState()
+            savePlaybackState("onRepeatModeChanged")
         }
         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-            if (isReleased) return
+            if (isReleased || isRestoring.get()) return
             this@PlaybackController.shuffleEnabled = shuffleModeEnabled
             publish()
-            savePlaybackState()
+            savePlaybackState("onShuffleModeEnabledChanged")
         }
         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
             if (isReleased) return
@@ -376,6 +384,7 @@ class PlaybackController(private val service: MediaSessionService) {
     }
 
     init {
+        Log.d(DIAG_TAG, "[B] PlaybackController created instance=${System.identityHashCode(this)}")
         player.addListener(playerListener)
         runCatching { audioManager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper())) }
         scope.launch {
@@ -405,8 +414,12 @@ class PlaybackController(private val service: MediaSessionService) {
                 val savedDelay = (prefs[intPreferencesKey("playback_delay_seconds")] ?: 0).coerceAtLeast(0)
                 if (savedDelay != playbackDelayController.delaySeconds) {
                     playbackDelayController.setDelay(savedDelay)
-                    applyRepeatMode()
-                    publish()
+                    if (!isRestoring.get()) {
+                        applyRepeatMode()
+                        publish()
+                    } else {
+                        Log.d(DIAG_TAG, "[B] Delay setting ($savedDelay s) received during restore; deferred applyRepeatMode/publish")
+                    }
                 }
                 crossfadeEnabled = prefs[booleanPreferencesKey("crossfade_enabled")] ?: false
                 crossfadeDurationMs = (prefs[intPreferencesKey("crossfade_duration_seconds")] ?: 5)
@@ -528,15 +541,17 @@ class PlaybackController(private val service: MediaSessionService) {
         shuffleTypeOverride: ShuffleType? = null
     ) {
         if (isReleased) return
-        hasExplicitCommand.set(true)
-        isRestoring.set(false)
+        markExplicitQueueCommand("SET_QUEUE(count=${ids.size})")
+        queueExplicitlyCleared.set(false)
         val distinctIds = ids.distinct()
         val songs = withContext(Dispatchers.IO) {
             if (isReleased) return@withContext emptyList()
-            val byId = dao.getSongsByIds(distinctIds).associateBy { it.id }
-            distinctIds.mapNotNull { byId[it] }
+            loadSongsByIdsChunked(dao, distinctIds)
         }
-        if (isReleased || songs.isEmpty()) return
+        if (isReleased || songs.isEmpty()) {
+            Log.w(DIAG_TAG, "[D] setQueue ignored: requested=${distinctIds.size} resolved=${songs.size} isReleased=$isReleased")
+            return
+        }
         if (shuffleOverride != null) {
             shuffleEnabled = shuffleOverride
         }
@@ -565,13 +580,13 @@ class PlaybackController(private val service: MediaSessionService) {
             scope.launch { recordPlay(startId) }
         } else player.pause()
         publish(currentQueue())
-        savePlaybackStateAndAwait()
+        savePlaybackStateAndAwait("setQueue")
     }
 
     suspend fun playSong(id: String) {
         if (isReleased) return
-        hasExplicitCommand.set(true)
-        isRestoring.set(false)
+        markExplicitQueueCommand("PLAY_SONG($id)")
+        queueExplicitlyCleared.set(false)
         val currentItem = player.currentMediaItem
         if (currentItem?.mediaId == id) {
             if (!player.isPlaying) {
@@ -586,7 +601,7 @@ class PlaybackController(private val service: MediaSessionService) {
             player.seekTo(index, 0L)
             player.play()
             scope.launch { recordPlay(id) }
-            savePlaybackStateAndAwait()
+            savePlaybackStateAndAwait("playSong:existing")
             return
         }
         val song = withContext(Dispatchers.IO) {
@@ -608,7 +623,7 @@ class PlaybackController(private val service: MediaSessionService) {
         player.play()
         scope.launch { recordPlay(id) }
         publish()
-        savePlaybackStateAndAwait()
+        savePlaybackStateAndAwait("playSong:inserted")
     }
 
     fun pause() {
@@ -685,8 +700,14 @@ class PlaybackController(private val service: MediaSessionService) {
         suppliedOrder: IntArray? = null
     ) {
         if (isReleased) return
-        hasExplicitCommand.set(true)
-        isRestoring.set(false)
+        if (isRestoring.get() && !restorationFinished.get()) {
+            Log.d(DIAG_TAG, "[B] Startup SET_SHUFFLE received before restore completed (enabled=$enabled mode=$mode type=$type) — queuing without cancelling restore")
+            pendingShuffleOverride = Triple(enabled, mode, type)
+            shuffleEnabled = enabled
+            shuffleMode = mode
+            shuffleType = type
+            return
+        }
         val wasShuffleAll = shuffleEnabled && shuffleType == ShuffleType.ALL
         val willShuffleAll = enabled && type == ShuffleType.ALL
         shuffleEnabled = enabled
@@ -719,7 +740,7 @@ class PlaybackController(private val service: MediaSessionService) {
             player.setShuffleModeEnabled(enabled)
         }
         publish(currentQueue())
-        savePlaybackStateAndAwait()
+        savePlaybackStateAndAwait("setShuffle")
     }
 
     private suspend fun expandToLibrary() {
@@ -741,8 +762,7 @@ class PlaybackController(private val service: MediaSessionService) {
         val currentId = player.currentMediaItem?.mediaId ?: return
         val songs = withContext(Dispatchers.IO) {
             if (isReleased) return@withContext emptyList()
-            val byId = dao.getSongsByIds(ids).associateBy { it.id }
-            ids.mapNotNull { byId[it] }
+            loadSongsByIdsChunked(dao, ids)
         }
         if (isReleased || songs.isEmpty()) return
         val target = if (songs.any { it.id == currentId }) {
@@ -776,8 +796,8 @@ class PlaybackController(private val service: MediaSessionService) {
 
     suspend fun addToQueue(id: String) {
         if (isReleased) return
-        hasExplicitCommand.set(true)
-        isRestoring.set(false)
+        markExplicitQueueCommand("ADD_TO_QUEUE($id)")
+        queueExplicitlyCleared.set(false)
         val song = withContext(Dispatchers.IO) {
             if (isReleased) return@withContext null
             dao.getSongById(id)
@@ -786,27 +806,26 @@ class PlaybackController(private val service: MediaSessionService) {
         baseQueue = baseQueue + song
         player.addMediaItem(mediaItem(song))
         publish(currentQueue())
-        savePlaybackStateAndAwait()
+        savePlaybackStateAndAwait("addToQueue")
     }
 
     /** Stops playback, clears the active queue, persists the cleared state, and stops the service. */
     private fun endPlaybackSession() {
         if (isReleased) return
-        hasExplicitCommand.set(true)
-        isRestoring.set(false)
+        markExplicitQueueCommand("END_SESSION")
+        queueExplicitlyCleared.set(true)
         player.stop()
         player.clearMediaItems()
         baseQueue = emptyList()
         publish(emptyList())
-        persistStateNow()
+        persistStateNow(allowEmpty = true, reason = "endPlaybackSession")
         service.stopSelf()
     }
 
     /** Reorders the active Media3 playlist without interrupting the current track. */
     suspend fun moveInQueue(fromIndex: Int, toIndex: Int) {
         if (isReleased) return
-        hasExplicitCommand.set(true)
-        isRestoring.set(false)
+        markExplicitQueueCommand("MOVE_IN_QUEUE($fromIndex->$toIndex)")
         val count = player.mediaItemCount
         if (fromIndex !in 0 until count || toIndex !in 0 until count || fromIndex == toIndex) return
         player.moveMediaItem(fromIndex, toIndex)
@@ -814,20 +833,22 @@ class PlaybackController(private val service: MediaSessionService) {
         val byId = baseQueue.associateBy { it.id }
         baseQueue = reorderedIds.mapNotNull { byId[it] }
         publish(currentQueue())
-        savePlaybackStateAndAwait()
+        savePlaybackStateAndAwait("moveInQueue")
     }
 
     /** Removes a song from the queue. If it's currently playing, advances to next. */
     suspend fun removeFromQueue(id: String) {
         if (isReleased) return
-        hasExplicitCommand.set(true)
-        isRestoring.set(false)
+        markExplicitQueueCommand("REMOVE_FROM_QUEUE($id)")
         val index = indexOf(id)
         if (index < 0) return
         val isCurrentlyPlaying = player.currentMediaItem?.mediaId == id
+        var emptiedExplicitly = false
         baseQueue = baseQueue.filter { it.id != id }
         if (isCurrentlyPlaying) {
             if (player.mediaItemCount <= 1) {
+                emptiedExplicitly = true
+                queueExplicitlyCleared.set(true)
                 player.stop()
                 player.clearMediaItems()
                 baseQueue = emptyList()
@@ -842,14 +863,14 @@ class PlaybackController(private val service: MediaSessionService) {
             player.removeMediaItem(index)
         }
         publish(currentQueue())
-        savePlaybackStateAndAwait()
+        savePlaybackStateAndAwait(reason = "removeFromQueue", allowEmpty = emptiedExplicitly)
     }
 
     suspend fun playNext(id: String) {
         val currentId = player.currentMediaItem?.mediaId ?: if (player.mediaItemCount > 0) _state.value.currentSong?.id else null
         if (isReleased || id == currentId) return
-        hasExplicitCommand.set(true)
-        isRestoring.set(false)
+        markExplicitQueueCommand("PLAY_NEXT($id)")
+        queueExplicitlyCleared.set(false)
         val song = withContext(Dispatchers.IO) {
             if (isReleased) return@withContext null
             dao.getSongById(id)
@@ -872,7 +893,7 @@ class PlaybackController(private val service: MediaSessionService) {
         }
         player.addMediaItem(insertIndex, mediaItem(song))
         publish(currentQueue())
-        savePlaybackStateAndAwait()
+        savePlaybackStateAndAwait("playNext")
     }
 
     suspend fun updateSong(id: String) {
@@ -912,12 +933,16 @@ class PlaybackController(private val service: MediaSessionService) {
 
     fun setRepeatMode(mode: RepeatMode) {
         if (isReleased) return
-        hasExplicitCommand.set(true)
-        isRestoring.set(false)
+        if (isRestoring.get() && !restorationFinished.get()) {
+            Log.d(DIAG_TAG, "[B] Startup SET_REPEAT received before restore completed (mode=$mode) — queuing without cancelling restore")
+            pendingRepeatOverride = mode
+            repeatMode = mode
+            return
+        }
         repeatMode = mode
         applyRepeatMode()
         publish()
-        savePlaybackState()
+        savePlaybackState("setRepeatMode")
     }
 
     fun setDelay(seconds: Int) {
@@ -1165,27 +1190,73 @@ class PlaybackController(private val service: MediaSessionService) {
         )
     }
 
-    /** Synchronously flushes the current playback snapshot for task removal / service shutdown. */
-    internal fun persistStateNow() {
-        if (isReleased || isRestoring.get()) return
-        persistenceRevision.incrementAndGet()
-        persistence.save(capturePersistedSnapshot())
+    private fun markExplicitQueueCommand(reason: String) {
+        val wasRestoring = isRestoring.get() && !restorationFinished.get()
+        hasExplicitQueueCommand.set(true)
+        isRestoring.set(false)
+        restorationFinished.set(true)
+        pendingShuffleOverride?.let { (en, mode, type) ->
+            shuffleEnabled = en
+            shuffleMode = mode
+            shuffleType = type
+            pendingShuffleOverride = null
+            player.setShuffleModeEnabled(en)
+            Log.d(DIAG_TAG, "[B] Applied pending shuffle override before explicit queue command ($reason): $en/$mode/$type")
+        }
+        pendingRepeatOverride?.let { mode ->
+            repeatMode = mode
+            pendingRepeatOverride = null
+            applyRepeatMode()
+            Log.d(DIAG_TAG, "[B] Applied pending repeat override before explicit queue command ($reason): $mode")
+        }
+        if (wasRestoring) {
+            Log.w(DIAG_TAG, "[B] Restore cancelled by explicit queue command: $reason")
+        }
     }
 
-    private fun savePlaybackState() {
-        if (isReleased || isRestoring.get()) return
-        val revision = persistenceRevision.incrementAndGet()
+    /** Synchronously flushes the current playback snapshot for task removal / service shutdown. */
+    internal fun persistStateNow(allowEmpty: Boolean = false, reason: String = "persistStateNow") {
+        if (isReleased || isRestoring.get()) {
+            Log.d(DIAG_TAG, "[E] Skipped $reason (isReleased=$isReleased isRestoring=${isRestoring.get()})")
+            return
+        }
         val snapshot = capturePersistedSnapshot()
+        if (snapshot.queueIds.isEmpty() && snapshot.currentSongId.isNullOrEmpty() && !allowEmpty && !queueExplicitlyCleared.get()) {
+            Log.w(DIAG_TAG, "[E] Blocked accidental empty persist during $reason")
+            return
+        }
+        persistenceRevision.incrementAndGet()
+        persistence.save(snapshot)
+    }
+
+    private fun savePlaybackState(reason: String = "unspecified", allowEmpty: Boolean = false) {
+        if (isReleased || isRestoring.get()) {
+            Log.d(DIAG_TAG, "[E] Skipped async save ($reason) (isReleased=$isReleased isRestoring=${isRestoring.get()})")
+            return
+        }
+        val snapshot = capturePersistedSnapshot()
+        if (snapshot.queueIds.isEmpty() && snapshot.currentSongId.isNullOrEmpty() && !allowEmpty && !queueExplicitlyCleared.get()) {
+            Log.w(DIAG_TAG, "[E] Blocked accidental empty async save ($reason)")
+            return
+        }
+        val revision = persistenceRevision.incrementAndGet()
         scope.launch(Dispatchers.IO) {
             if (isReleased || revision != persistenceRevision.get()) return@launch
             persistence.save(snapshot)
         }
     }
 
-    private suspend fun savePlaybackStateAndAwait() {
-        if (isReleased || isRestoring.get()) return
-        val revision = persistenceRevision.incrementAndGet()
+    private suspend fun savePlaybackStateAndAwait(reason: String = "unspecified", allowEmpty: Boolean = false) {
+        if (isReleased || isRestoring.get()) {
+            Log.d(DIAG_TAG, "[E] Skipped awaited save ($reason) (isReleased=$isReleased isRestoring=${isRestoring.get()})")
+            return
+        }
         val snapshot = capturePersistedSnapshot()
+        if (snapshot.queueIds.isEmpty() && snapshot.currentSongId.isNullOrEmpty() && !allowEmpty && !queueExplicitlyCleared.get()) {
+            Log.w(DIAG_TAG, "[E] Blocked accidental empty awaited save ($reason)")
+            return
+        }
+        val revision = persistenceRevision.incrementAndGet()
         withContext(Dispatchers.IO) {
             if (isReleased || revision != persistenceRevision.get()) return@withContext
             persistence.save(snapshot)
@@ -1193,39 +1264,89 @@ class PlaybackController(private val service: MediaSessionService) {
     }
 
     private fun restorePlaybackState() {
+        Log.d(DIAG_TAG, "[B] restorePlaybackState start")
         scope.launch {
+            var restoredNonEmpty = false
+            var cancelledByQueueCommand = false
+            var shouldResave = false
             try {
-                if (isReleased || hasExplicitCommand.get()) return@launch
+                if (isReleased || hasExplicitQueueCommand.get()) {
+                    cancelledByQueueCommand = hasExplicitQueueCommand.get()
+                    Log.w(DIAG_TAG, "[B] restorePlaybackState aborted before load (isReleased=$isReleased hasExplicitQueueCommand=$cancelledByQueueCommand)")
+                    return@launch
+                }
                 val persisted = withContext(Dispatchers.IO) {
-                    if (isReleased || hasExplicitCommand.get()) return@withContext null
+                    if (isReleased || hasExplicitQueueCommand.get()) return@withContext null
                     persistence.load()
-                } ?: return@launch
-                if (isReleased || hasExplicitCommand.get()) return@launch
+                }
+                if (persisted == null) {
+                    if (hasExplicitQueueCommand.get()) {
+                        cancelledByQueueCommand = true
+                        Log.w(DIAG_TAG, "[B] restorePlaybackState aborted after load (explicit queue command)")
+                    } else {
+                        Log.d(DIAG_TAG, "[B] restorePlaybackState complete: no persisted state")
+                    }
+                    return@launch
+                }
+                if (isReleased || hasExplicitQueueCommand.get()) {
+                    cancelledByQueueCommand = hasExplicitQueueCommand.get()
+                    Log.w(DIAG_TAG, "[B] restorePlaybackState aborted after load (isReleased=$isReleased hasExplicitQueueCommand=$cancelledByQueueCommand)")
+                    return@launch
+                }
                 val rememberPosition = runCatching {
                     PlayerSettingsStore.current(context).rememberPosition
                 }.getOrDefault(true)
-                if (isReleased || hasExplicitCommand.get()) return@launch
+                if (isReleased || hasExplicitQueueCommand.get()) {
+                    cancelledByQueueCommand = hasExplicitQueueCommand.get()
+                    Log.w(DIAG_TAG, "[B] restorePlaybackState aborted after settings read (isReleased=$isReleased hasExplicitQueueCommand=$cancelledByQueueCommand)")
+                    return@launch
+                }
                 val currentSongId = persisted.currentSongId?.takeIf { it.isNotEmpty() }
                     ?: persisted.queueIds.firstOrNull()
-                    ?: return@launch
+                if (currentSongId == null) {
+                    Log.d(DIAG_TAG, "[B] restorePlaybackState complete: empty persisted ids")
+                    return@launch
+                }
                 val queueIds = persisted.queueIds.ifEmpty { listOf(currentSongId) }
                 val songs = withContext(Dispatchers.IO) {
-                    if (isReleased || hasExplicitCommand.get()) return@withContext emptyList()
-                    val byId = dao.getSongsByIds(queueIds).associateBy { it.id }
-                    queueIds.mapNotNull { byId[it] }
+                    if (isReleased || hasExplicitQueueCommand.get()) return@withContext emptyList()
+                    loadSongsByIdsChunked(dao, queueIds)
                 }
-                if (isReleased || hasExplicitCommand.get() || songs.isEmpty()) return@launch
+                if (isReleased || hasExplicitQueueCommand.get()) {
+                    cancelledByQueueCommand = hasExplicitQueueCommand.get()
+                    Log.w(DIAG_TAG, "[B] restorePlaybackState aborted after Room query (isReleased=$isReleased hasExplicitQueueCommand=$cancelledByQueueCommand)")
+                    return@launch
+                }
+                if (songs.isEmpty()) {
+                    Log.w(DIAG_TAG, "[D] Persisted queue had ${queueIds.size} IDs (currentId=$currentSongId) but Room resolved 0 songs; preserving persisted snapshot")
+                    return@launch
+                }
+                if (songs.size != queueIds.size) {
+                    Log.w(DIAG_TAG, "[D] Partial Room resolution during restore: resolved=${songs.size}/${queueIds.size}")
+                    shouldResave = true
+                }
                 baseQueue = songs
-                shuffleEnabled = persisted.shuffleEnabled
-                shuffleMode = persisted.shuffleMode
-                shuffleType = persisted.shuffleType
-                repeatMode = persisted.repeatMode
+                val shuffleOverride = pendingShuffleOverride
+                pendingShuffleOverride = null
+                val repeatOverride = pendingRepeatOverride
+                pendingRepeatOverride = null
+
+                shuffleEnabled = shuffleOverride?.first ?: persisted.shuffleEnabled
+                shuffleMode = shuffleOverride?.second ?: persisted.shuffleMode
+                shuffleType = shuffleOverride?.third ?: persisted.shuffleType
+                repeatMode = repeatOverride ?: persisted.repeatMode
                 preShuffleAllQueue = persisted.preShuffleAllQueueIds
+                if (shuffleOverride != null || repeatOverride != null) {
+                    shouldResave = true
+                    Log.d(DIAG_TAG, "[B] Applied deferred startup overrides: shuffle=$shuffleOverride repeat=$repeatOverride")
+                }
+
                 val matchedIndex = when {
                     persisted.currentIndex in songs.indices && songs[persisted.currentIndex].id == currentSongId ->
                         persisted.currentIndex
                     else -> songs.indexOfFirst { it.id == currentSongId }
                 }
+                if (matchedIndex < 0) shouldResave = true
                 val currentIndex = if (matchedIndex >= 0) matchedIndex else 0
                 val restoredPositionMs = if (matchedIndex >= 0 && rememberPosition) persisted.positionMs else 0L
                 val actualCurrentId = songs[currentIndex].id
@@ -1245,13 +1366,45 @@ class PlaybackController(private val service: MediaSessionService) {
                 } finally {
                     publishSuppressed = false
                 }
-                publish(songs)
-                if (songs.size != queueIds.size || matchedIndex < 0) {
-                    isRestoring.set(false)
-                    savePlaybackState()
-                }
+                restoredNonEmpty = true
+                Log.d(
+                    DIAG_TAG,
+                    "[B] restorePlaybackState restored queueCount=${songs.size} currentId=$actualCurrentId idx=$currentIndex posMs=$restoredPositionMs shuffle=$shuffleEnabled/$shuffleMode/$shuffleType repeat=$repeatMode"
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.e(DIAG_TAG, "[D] restorePlaybackState failed: ${t.javaClass.simpleName}: ${t.message}", t)
             } finally {
+                if (!cancelledByQueueCommand && !hasExplicitQueueCommand.get()) {
+                    pendingShuffleOverride?.let { (en, mode, type) ->
+                        shuffleEnabled = en
+                        shuffleMode = mode
+                        shuffleType = type
+                        pendingShuffleOverride = null
+                        player.setShuffleModeEnabled(en)
+                        Log.d(DIAG_TAG, "[B] Applied deferred startup shuffle override on empty/fallback restore: $en/$mode/$type")
+                    }
+                    pendingRepeatOverride?.let { mode ->
+                        repeatMode = mode
+                        pendingRepeatOverride = null
+                        applyRepeatMode()
+                        Log.d(DIAG_TAG, "[B] Applied deferred startup repeat override on empty/fallback restore: $mode")
+                    }
+                } else {
+                    pendingShuffleOverride = null
+                    pendingRepeatOverride = null
+                }
+                restorationFinished.set(true)
                 isRestoring.set(false)
+                if (!isReleased && !cancelledByQueueCommand && !hasExplicitQueueCommand.get()) {
+                    if (restoredNonEmpty) {
+                        publish(baseQueue)
+                        if (shouldResave) savePlaybackState("restoreCleanup")
+                    } else {
+                        publish()
+                    }
+                }
             }
         }
     }
@@ -1346,29 +1499,58 @@ class PlaybackController(private val service: MediaSessionService) {
             loopEnabled = abLoopState.enabled,
             stereoBalance = playerSettings.stereoBalance
         )
-        val bundle = Bundle().apply {
-            putLong("state_revision", snapshot.revision)
-            putString("current_song_id", snapshot.currentSongId)
-            putBoolean("is_playing", snapshot.isPlaying)
-            putLong("position_ms", snapshot.positionMs)
-            putLong("duration_ms", snapshot.durationMs)
-            putLong("buffered_position_ms", snapshot.bufferedPositionMs)
-            putFloat("beat_energy", snapshot.beatEnergy)
-            putBoolean("is_preparing", snapshot.isPreparing)
-            putInt("auto_next_countdown", snapshot.autoNextCountdownSeconds ?: -1)
-            putBoolean(SHUFFLE_ENABLED, snapshot.shuffleEnabled)
-            putInt(SHUFFLE_MODE, snapshot.shuffleMode.ordinal)
-            putInt(SHUFFLE_TYPE, snapshot.shuffleType.ordinal)
-            putInt(REPEAT_MODE, snapshot.repeatMode.ordinal)
-            putStringArrayList("queue_ids", ArrayList(snapshot.queue.map { it.id }))
-            putInt("audio_session_id", snapshot.audioSessionId)
-            putLong(LOOP_START_MS, abLoopState.startMs ?: -1L)
-            putLong(LOOP_END_MS, abLoopState.endMs ?: -1L)
-            putBoolean(LOOP_ENABLED, abLoopState.enabled)
-        }
+        val bundle = buildStateBundle(snapshot)
         if (!isReleased) {
             mediaSession.broadcastCustomCommand(SessionCommand("STATE_CHANGED", Bundle.EMPTY), bundle)
         }
+    }
+
+    private fun buildStateBundle(snapshot: PlaybackSnapshot): Bundle = Bundle().apply {
+        putLong("state_revision", snapshot.revision)
+        putString("current_song_id", snapshot.currentSongId)
+        putBoolean("is_playing", snapshot.isPlaying)
+        putLong("position_ms", snapshot.positionMs)
+        putLong("duration_ms", snapshot.durationMs)
+        putLong("buffered_position_ms", snapshot.bufferedPositionMs)
+        putFloat("beat_energy", snapshot.beatEnergy)
+        putBoolean("is_preparing", snapshot.isPreparing)
+        putInt("auto_next_countdown", snapshot.autoNextCountdownSeconds ?: -1)
+        putBoolean(SHUFFLE_ENABLED, snapshot.shuffleEnabled)
+        putInt(SHUFFLE_MODE, snapshot.shuffleMode.ordinal)
+        putInt(SHUFFLE_TYPE, snapshot.shuffleType.ordinal)
+        putInt(REPEAT_MODE, snapshot.repeatMode.ordinal)
+        putStringArrayList("queue_ids", ArrayList(snapshot.queue.map { it.id }))
+        putInt("audio_session_id", snapshot.audioSessionId)
+        putLong(LOOP_START_MS, abLoopState.startMs ?: -1L)
+        putLong(LOOP_END_MS, abLoopState.endMs ?: -1L)
+        putBoolean(LOOP_ENABLED, abLoopState.enabled)
+        putBoolean(RESTORE_COMPLETE, restorationFinished.get())
+        putBoolean(EXPLICITLY_EMPTY, queueExplicitlyCleared.get())
+    }
+
+    private fun buildCurrentStateBundle(): Bundle {
+        val currentState = _state.value
+        val snapshot = PlaybackSnapshot(
+            revision = lastPublishedRevision,
+            currentSong = currentState.currentSong,
+            currentSongId = player.currentMediaItem?.mediaId ?: currentState.currentSong?.id,
+            isPlaying = player.isPlaying,
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+            durationMs = player.duration
+                .takeIf { it != androidx.media3.common.C.TIME_UNSET && it >= 0 }
+                ?: currentState.durationMs,
+            bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
+            beatEnergy = audioEffectsController.beatEnergy.value,
+            isPreparing = preparing,
+            autoNextCountdownSeconds = playbackDelayController.countdown.value,
+            shuffleEnabled = shuffleEnabled,
+            shuffleMode = shuffleMode,
+            shuffleType = shuffleType,
+            repeatMode = repeatMode,
+            queue = currentState.queue,
+            audioSessionId = player.audioSessionId
+        )
+        return buildStateBundle(snapshot)
     }
 
     internal fun handleCustomCommand(command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
@@ -1457,6 +1639,16 @@ class PlaybackController(private val service: MediaSessionService) {
                 .add(SessionCommand(VIRTUALIZER, Bundle.EMPTY)).add(SessionCommand(PRESET, Bundle.EMPTY)).add(SessionCommand(SET_DELAY, Bundle.EMPTY))
                 .add(SessionCommand(CANCEL_DELAY, Bundle.EMPTY)).add(SessionCommand(TRIGGER_DELAY, Bundle.EMPTY)).add(SessionCommand(SET_CROSSFADE_ENABLED, Bundle.EMPTY)).add(SessionCommand(SET_CROSSFADE_DURATION, Bundle.EMPTY)).add(SessionCommand(SET_AB_LOOP, Bundle.EMPTY)).add(SessionCommand(CLEAR_AB_LOOP, Bundle.EMPTY)).add(SessionCommand(SET_SLEEP_FADE_VOLUME, Bundle.EMPTY)).add(SessionCommand(NEXT, Bundle.EMPTY)).add(SessionCommand(PREVIOUS, Bundle.EMPTY)).add(SessionCommand(REMOVE_FROM_QUEUE, Bundle.EMPTY)).add(SessionCommand(MOVE_IN_QUEUE, Bundle.EMPTY)).add(SessionCommand(END_SESSION, Bundle.EMPTY)).build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(commands).build()
+        }
+
+        override fun onPostConnect(session: MediaSession, controller: MediaSession.ControllerInfo) {
+            if (isReleased) return
+            val bundle = buildCurrentStateBundle()
+            Log.d(
+                DIAG_TAG,
+                "[C] onPostConnect pushing snapshot to ${controller.packageName}: rev=${bundle.getLong("state_revision")} restoreComplete=${bundle.getBoolean(RESTORE_COMPLETE)} queueCount=${bundle.getStringArrayList("queue_ids")?.size ?: 0}"
+            )
+            session.sendCustomCommand(controller, SessionCommand("STATE_CHANGED", Bundle.EMPTY), bundle)
         }
 
         override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, command: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {

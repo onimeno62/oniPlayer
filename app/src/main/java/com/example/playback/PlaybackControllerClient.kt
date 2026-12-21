@@ -3,6 +3,7 @@ package com.example.playback
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -22,6 +23,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +47,17 @@ class PlaybackControllerClient(context: Context) {
     private val stateMutex = Mutex()
     private val commandMutex = Mutex()
     private var lastAppliedRevision = 0L
+    private val initialSyncDeferred = CompletableDeferred<Unit>()
+    private val _initialSyncCompleted = MutableStateFlow(false)
+    val initialSyncCompleted: StateFlow<Boolean> = _initialSyncCompleted.asStateFlow()
+
+    suspend fun awaitInitialSync(timeoutMs: Long = 5_000L): Boolean {
+        if (_initialSyncCompleted.value) return true
+        return withTimeoutOrNull(timeoutMs) {
+            initialSyncDeferred.await()
+            true
+        } ?: false
+    }
 
     private val _state = MutableStateFlow(
         PlaybackState(
@@ -102,135 +115,7 @@ class PlaybackControllerClient(context: Context) {
             args: Bundle
         ): ListenableFuture<androidx.media3.session.SessionResult> {
             if (command.customAction == "STATE_CHANGED") {
-                val revision = args.getLong("state_revision", 0L)
-                scope.launch {
-                    stateMutex.withLock {
-                        if (revision > 0L && revision <= lastAppliedRevision) return@withLock
-
-                        val shuffle = args.getBoolean(
-                            PlaybackController.SHUFFLE_ENABLED,
-                            _state.value.shuffleEnabled
-                        )
-                        val shuffleModeOrdinal = args.getInt(
-                            PlaybackController.SHUFFLE_MODE,
-                            _state.value.shuffleMode.ordinal
-                        )
-                        val shuffleTypeOrdinal = args.getInt(
-                            PlaybackController.SHUFFLE_TYPE,
-                            _state.value.shuffleType.ordinal
-                        )
-                        val repeatModeOrdinal = args.getInt(
-                            PlaybackController.REPEAT_MODE,
-                            _state.value.repeatMode.ordinal
-                        )
-                        val isPlaying = args.getBoolean("is_playing", _state.value.isPlaying)
-                        val isPreparing = args.getBoolean("is_preparing", _state.value.isPreparing)
-                        val pos = args.getLong("position_ms", _state.value.positionMs)
-                        val duration = args.getLong("duration_ms", _state.value.durationMs)
-                        val bufferedPos = args.getLong(
-                            "buffered_position_ms",
-                            _state.value.bufferedPositionMs
-                        )
-                        val beatEnergy = args.getFloat("beat_energy", _state.value.beatEnergy)
-                        val countdown = args.getInt("auto_next_countdown", -1)
-                            .let { if (it <= 0) null else it }
-                        val currentId = args.getString("current_song_id")
-                        val queueIds = args.getStringArrayList("queue_ids") ?: emptyList<String>()
-                        val audioSessionId = args.getInt("audio_session_id", _state.value.audioSessionId)
-                        val loopStartMs = args.getLong(PlaybackController.LOOP_START_MS, -1L).takeIf { it >= 0L }
-                        val loopEndMs = args.getLong(PlaybackController.LOOP_END_MS, -1L).takeIf { it >= 0L }
-                        val loopEnabled = args.getBoolean(PlaybackController.LOOP_ENABLED, false)
-
-                        val cacheHit = queueIds == cachedQueueIds
-                        val cachedSnapshot = if (cacheHit) cachedQueueSongs else emptyList()
-
-                        val (currentSongEntity, fetchedQueue) = withContext(Dispatchers.IO) {
-                            val dao = database.songDao()
-                            val current = currentId?.let { dao.getSongById(it) }
-                            val fetched = if (cacheHit) {
-                                null
-                            } else {
-                                val byId = dao.getSongsByIds(queueIds).associateBy { it.id }
-                                queueIds.mapNotNull { byId[it] }
-                            }
-                            current to fetched
-                        }
-
-                        if (revision > 0L && revision <= lastAppliedRevision) return@withLock
-                        if (revision > 0L) lastAppliedRevision = revision
-
-                        val queueSongs = if (fetchedQueue != null) {
-                            cachedQueueIds = queueIds
-                            cachedQueueSongs = fetchedQueue
-                            fetchedQueue
-                        } else {
-                            cachedSnapshot.map {
-                                if (it.id == currentId && currentSongEntity != null) currentSongEntity else it
-                            }
-                        }
-
-                            val currentController = this@PlaybackControllerClient.controller
-
-                            val controllerId = currentController?.currentMediaItem?.mediaId
-                            val controllerMatches = currentController != null && controllerId == currentId
-
-                            val finalIsPlaying = if (controllerMatches) currentController!!.isPlaying else isPlaying
-                            val finalPos = if (controllerMatches) {
-                                currentController!!.currentPosition.coerceAtLeast(0)
-                            } else {
-                                pos.coerceAtLeast(0)
-                            }
-                            val finalDuration = if (controllerMatches) {
-                                currentController!!.duration
-                                    .takeIf { it != androidx.media3.common.C.TIME_UNSET && it >= 0 }
-                                    ?: duration
-                            } else {
-                                duration
-                            }
-                            val finalBufferedPos = if (controllerMatches) {
-                                currentController!!.bufferedPosition.coerceAtLeast(0)
-                            } else {
-                                bufferedPos
-                            }
-                            val finalIsPreparing = if (controllerMatches) {
-                                currentController!!.playbackState == Player.STATE_BUFFERING
-                            } else {
-                                isPreparing
-                            }
-
-                            val resolvedSong = if (currentId != null) {
-                                currentSongEntity ?: queueSongs.find { it.id == currentId }
-                            } else {
-                                null
-                            }
-
-                            _state.value = _state.value.copy(
-                                currentSong = resolvedSong,
-                                isPlaying = finalIsPlaying,
-                                positionMs = finalPos,
-                                durationMs = finalDuration,
-                                bufferedPositionMs = finalBufferedPos,
-                                beatEnergy = beatEnergy,
-                                isPreparing = finalIsPreparing,
-                                autoNextCountdownSeconds = countdown,
-                                shuffleEnabled = shuffle,
-                                shuffleMode = ShuffleMode.entries.getOrElse(shuffleModeOrdinal) {
-                                    _state.value.shuffleMode
-                                },
-                                shuffleType = ShuffleType.entries.getOrElse(shuffleTypeOrdinal) {
-                                    _state.value.shuffleType
-                                },
-                                repeatMode = RepeatMode.entries.getOrElse(repeatModeOrdinal) {
-                                    _state.value.repeatMode
-                                },
-                                queue = queueSongs,
-                                audioSessionId = audioSessionId,
-                                loopStartMs = loopStartMs,
-                                loopEndMs = loopEndMs,
-                                loopEnabled = loopEnabled
-                            )
-                    }
-                }
+                scope.launch { applyStateChanged(args) }
             }
 
             return com.google.common.util.concurrent.Futures.immediateFuture(
@@ -238,6 +123,163 @@ class PlaybackControllerClient(context: Context) {
                     androidx.media3.session.SessionResult.RESULT_SUCCESS
                 )
             )
+        }
+    }
+
+    internal suspend fun applyStateChanged(args: Bundle) {
+        val revision = args.getLong("state_revision", 0L)
+        val restoreComplete = args.getBoolean(PlaybackController.RESTORE_COMPLETE, false)
+        val explicitlyEmpty = args.getBoolean(PlaybackController.EXPLICITLY_EMPTY, false)
+        stateMutex.withLock {
+            if (revision > 0L && revision <= lastAppliedRevision) {
+                Log.d(PlaybackPersistence.DIAG_TAG, "[C] Client ignored stale/dup STATE_CHANGED rev=$revision lastApplied=$lastAppliedRevision")
+                if (restoreComplete && !_initialSyncCompleted.value) {
+                    _initialSyncCompleted.value = true
+                    initialSyncDeferred.complete(Unit)
+                }
+                return@withLock
+            }
+
+            val shuffle = args.getBoolean(
+                PlaybackController.SHUFFLE_ENABLED,
+                _state.value.shuffleEnabled
+            )
+            val shuffleModeOrdinal = args.getInt(
+                PlaybackController.SHUFFLE_MODE,
+                _state.value.shuffleMode.ordinal
+            )
+            val shuffleTypeOrdinal = args.getInt(
+                PlaybackController.SHUFFLE_TYPE,
+                _state.value.shuffleType.ordinal
+            )
+            val repeatModeOrdinal = args.getInt(
+                PlaybackController.REPEAT_MODE,
+                _state.value.repeatMode.ordinal
+            )
+            val isPlaying = args.getBoolean("is_playing", _state.value.isPlaying)
+            val isPreparing = args.getBoolean("is_preparing", _state.value.isPreparing)
+            val pos = args.getLong("position_ms", _state.value.positionMs)
+            val duration = args.getLong("duration_ms", _state.value.durationMs)
+            val bufferedPos = args.getLong(
+                "buffered_position_ms",
+                _state.value.bufferedPositionMs
+            )
+            val beatEnergy = args.getFloat("beat_energy", _state.value.beatEnergy)
+            val countdown = args.getInt("auto_next_countdown", -1)
+                .let { if (it <= 0) null else it }
+            val currentId = args.getString("current_song_id")
+            val queueIds = args.getStringArrayList("queue_ids") ?: emptyList<String>()
+            val audioSessionId = args.getInt("audio_session_id", _state.value.audioSessionId)
+            val loopStartMs = args.getLong(PlaybackController.LOOP_START_MS, -1L).takeIf { it >= 0L }
+            val loopEndMs = args.getLong(PlaybackController.LOOP_END_MS, -1L).takeIf { it >= 0L }
+            val loopEnabled = args.getBoolean(PlaybackController.LOOP_ENABLED, false)
+
+            // Never let an un-restored or accidental empty startup snapshot wipe an already-restored queue.
+            if (queueIds.isEmpty() && _state.value.queue.isNotEmpty() && !explicitlyEmpty) {
+                Log.w(PlaybackPersistence.DIAG_TAG, "[C] Client ignored non-explicit empty STATE_CHANGED rev=$revision restoreComplete=$restoreComplete")
+                if (restoreComplete && !_initialSyncCompleted.value) {
+                    _initialSyncCompleted.value = true
+                    initialSyncDeferred.complete(Unit)
+                }
+                return@withLock
+            }
+
+            val cacheHit = queueIds == cachedQueueIds
+            val cachedSnapshot = if (cacheHit) cachedQueueSongs else emptyList()
+
+            val (currentSongEntity, fetchedQueue) = withContext(Dispatchers.IO) {
+                val dao = database.songDao()
+                val current = currentId?.let { dao.getSongById(it) }
+                val fetched = if (cacheHit) {
+                    null
+                } else {
+                    loadSongsByIdsChunked(dao, queueIds)
+                }
+                current to fetched
+            }
+
+            if (revision > 0L && revision <= lastAppliedRevision) return@withLock
+            if (revision > 0L) lastAppliedRevision = revision
+
+            val queueSongs = if (fetchedQueue != null) {
+                cachedQueueIds = queueIds
+                cachedQueueSongs = fetchedQueue
+                fetchedQueue
+            } else {
+                cachedSnapshot.map {
+                    if (it.id == currentId && currentSongEntity != null) currentSongEntity else it
+                }
+            }
+
+            Log.d(
+                PlaybackPersistence.DIAG_TAG,
+                "[C] Client applied STATE_CHANGED rev=$revision restoreComplete=$restoreComplete explicitlyEmpty=$explicitlyEmpty queueIds=${queueIds.size} resolved=${queueSongs.size} currentId=$currentId shuffle=$shuffle repeatOrd=$repeatModeOrdinal posMs=$pos"
+            )
+
+            val currentController = this@PlaybackControllerClient.controller
+
+            val controllerId = currentController?.currentMediaItem?.mediaId
+            val controllerMatches = currentController != null && controllerId == currentId
+
+            val finalIsPlaying = if (controllerMatches) currentController!!.isPlaying else isPlaying
+            val finalPos = if (controllerMatches) {
+                currentController!!.currentPosition.coerceAtLeast(0)
+            } else {
+                pos.coerceAtLeast(0)
+            }
+            val finalDuration = if (controllerMatches) {
+                currentController!!.duration
+                    .takeIf { it != androidx.media3.common.C.TIME_UNSET && it >= 0 }
+                    ?: duration
+            } else {
+                duration
+            }
+            val finalBufferedPos = if (controllerMatches) {
+                currentController!!.bufferedPosition.coerceAtLeast(0)
+            } else {
+                bufferedPos
+            }
+            val finalIsPreparing = if (controllerMatches) {
+                currentController!!.playbackState == Player.STATE_BUFFERING
+            } else {
+                isPreparing
+            }
+
+            val resolvedSong = if (currentId != null) {
+                currentSongEntity ?: queueSongs.find { it.id == currentId }
+            } else {
+                null
+            }
+
+            _state.value = _state.value.copy(
+                currentSong = resolvedSong,
+                isPlaying = finalIsPlaying,
+                positionMs = finalPos,
+                durationMs = finalDuration,
+                bufferedPositionMs = finalBufferedPos,
+                beatEnergy = beatEnergy,
+                isPreparing = finalIsPreparing,
+                autoNextCountdownSeconds = countdown,
+                shuffleEnabled = shuffle,
+                shuffleMode = ShuffleMode.entries.getOrElse(shuffleModeOrdinal) {
+                    _state.value.shuffleMode
+                },
+                shuffleType = ShuffleType.entries.getOrElse(shuffleTypeOrdinal) {
+                    _state.value.shuffleType
+                },
+                repeatMode = RepeatMode.entries.getOrElse(repeatModeOrdinal) {
+                    _state.value.repeatMode
+                },
+                queue = queueSongs,
+                audioSessionId = audioSessionId,
+                loopStartMs = loopStartMs,
+                loopEndMs = loopEndMs,
+                loopEnabled = loopEnabled
+            )
+            if (restoreComplete && !_initialSyncCompleted.value) {
+                _initialSyncCompleted.value = true
+                initialSyncDeferred.complete(Unit)
+            }
         }
     }
 
@@ -291,7 +333,8 @@ class PlaybackControllerClient(context: Context) {
     private fun refreshState() {
         val c = controller ?: return
         val ids = (0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId }
-        if (ids.isEmpty() && _state.value.queue.isNotEmpty() && lastAppliedRevision > 0L) {
+        if (ids.isEmpty() && _state.value.queue.isNotEmpty()) {
+            Log.d(PlaybackPersistence.DIAG_TAG, "[C] refreshState skipped empty MediaController mirror while queue has ${_state.value.queue.size} items")
             return
         }
         val currentId = c.currentMediaItem?.mediaId
@@ -332,8 +375,7 @@ class PlaybackControllerClient(context: Context) {
                     val fetched = if (cacheHit) {
                         null
                     } else {
-                        val byId = dao.getSongsByIds(ids).associateBy { it.id }
-                        ids.mapNotNull { byId[it] }
+                        loadSongsByIdsChunked(dao, ids)
                     }
                     current to fetched
                 }
@@ -350,7 +392,8 @@ class PlaybackControllerClient(context: Context) {
                 val latest = controller ?: return@withLock
                 val latestId = latest.currentMediaItem?.mediaId
                 if (latestId != currentId) return@withLock
-                if (queueSongs.isEmpty() && _state.value.queue.isNotEmpty() && lastAppliedRevision > 0L) {
+                if (queueSongs.isEmpty() && _state.value.queue.isNotEmpty()) {
+                    Log.d(PlaybackPersistence.DIAG_TAG, "[C] refreshState async skipped empty queue over ${_state.value.queue.size} items")
                     return@withLock
                 }
 

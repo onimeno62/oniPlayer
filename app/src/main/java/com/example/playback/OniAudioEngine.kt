@@ -38,6 +38,11 @@ class OniAudioEngine private constructor(context: Context) {
     /** Single playback state exposed to the UI process. */
     val state: StateFlow<PlaybackState> = client.state
 
+    /** True once the service has finished startup queue restoration and pushed its initial snapshot. */
+    val initialSyncCompleted: StateFlow<Boolean> = client.initialSyncCompleted
+
+    suspend fun awaitInitialSync(timeoutMs: Long = 5_000L): Boolean = client.awaitInitialSync(timeoutMs)
+
     val isPlaying: StateFlow<Boolean> = state
         .map { it.isPlaying }
         .stateIn(scope, SharingStarted.Eagerly, false)

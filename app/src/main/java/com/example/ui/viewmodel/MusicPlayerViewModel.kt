@@ -686,13 +686,19 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
             val initialSongs = repository.allSongs.first()
             if (initialSongs.isNotEmpty()) {
-                if (audioEngine.currentPlaylist.value.isEmpty()) {
+                val synced = audioEngine.awaitInitialSync(timeoutMs = 5_000L)
+                if (!synced) {
+                    Log.w("OniQueueRestore", "[B] scanAndLoad skipped default queue seeding because initial playback sync timed out")
+                } else if (audioEngine.currentPlaylist.value.isEmpty() && audioEngine.currentSong.value == null) {
+                    Log.d("OniQueueRestore", "[B] scanAndLoad seeding initial library queue (count=${initialSongs.size}) after empty restore completed")
                     _currentPlaylist.value = initialSongs
-                    
+
                     val lastPlayedSong = initialSongs.filter { it.lastPlayedTimestamp > 0 }
                         .maxByOrNull { it.lastPlayedTimestamp } ?: initialSongs.first()
-                    
+
                     audioEngine.setSongWithoutPlaying(lastPlayedSong)
+                } else {
+                    Log.d("OniQueueRestore", "[B] scanAndLoad preserved restored queue (count=${audioEngine.currentPlaylist.value.size}, currentId=${audioEngine.currentSong.value?.id})")
                 }
 
                 viewModelScope.launch(Dispatchers.IO) {
