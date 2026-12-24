@@ -1,6 +1,6 @@
 name: Experimental APK Release
 
-# Explicitly retriggered for a fresh Phase 2 QA APK from the current main branch.
+# Build a fresh installable QA APK for the latest main revision.
 on:
   push:
     branches: [main]
