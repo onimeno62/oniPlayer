@@ -379,13 +379,21 @@ fun LibraryDashboardScreen(
 
                             DashboardSection.LISTENING_STATS -> if (stats != null) {
                                 item(key = "listening_stats") {
+                                    var showInsights by remember { mutableStateOf(false) }
                                     LibrarySection(
                                         title = "Your listening",
+                                        trailing = { SectionAction(label = "Insights") { showInsights = true } },
                                         modifier = Modifier.widthIn(max = 1040.dp)
                                     ) {
                                         ListeningStatsRow(
                                             stats = stats,
                                             modifier = Modifier.padding(horizontal = OniSkin.spacing.screenHorizontal)
+                                        )
+                                    }
+                                    if (showInsights) {
+                                        ListeningInsightsDialog(
+                                            stats = stats,
+                                            onDismiss = { showInsights = false }
                                         )
                                     }
                                 }

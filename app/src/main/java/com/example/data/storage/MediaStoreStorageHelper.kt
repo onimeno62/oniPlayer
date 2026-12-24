@@ -105,6 +105,7 @@ sealed interface StorageRenameResult {
  */
 object MediaStoreStorageHelper {
     private const val TAG = "MediaStoreStorageHelper"
+    private const val MAX_FILENAME_BYTES = 255
 
     fun buildAudioUri(songId: String): Uri? {
         val numericId = songId.toLongOrNull() ?: return null
@@ -113,16 +114,42 @@ object MediaStoreStorageHelper {
 
     fun sanitizeFileName(rawName: String, extension: String): String {
         val cleanExt = extension.trim().trimStart('.')
+            .replace(Regex("[\\u0000-\\u001F\\u007F\\\\/:*?\"<>|]"), "")
         var sanitized = rawName
+            .replace(Regex("[\\u0000-\\u001F\\u007F]"), "")
             .replace(Regex("[\\\\/:*?\"<>|]"), "_")
             .replace("..", "_")
             .trim()
             .trim('.')
+            .trimEnd(' ')
         if (sanitized.isBlank()) return ""
-        if (cleanExt.isNotEmpty() && !sanitized.endsWith(".$cleanExt", ignoreCase = true)) {
-            sanitized = "$sanitized.$cleanExt"
+        val extSuffix = if (cleanExt.isNotEmpty()) ".$cleanExt" else ""
+        if (extSuffix.isNotEmpty() && sanitized.endsWith(extSuffix, ignoreCase = true)) {
+            sanitized = sanitized.dropLast(extSuffix.length).trimEnd(' ', '.')
+            if (sanitized.isBlank()) return ""
         }
-        return sanitized
+        val maxBaseBytes = (MAX_FILENAME_BYTES - extSuffix.toByteArray(Charsets.UTF_8).size).coerceAtLeast(1)
+        sanitized = truncateUtf8(sanitized, maxBaseBytes).trimEnd(' ', '.')
+        if (sanitized.isBlank()) return ""
+        return sanitized + extSuffix
+    }
+
+    private fun truncateUtf8(value: String, maxBytes: Int): String {
+        if (value.toByteArray(Charsets.UTF_8).size <= maxBytes) return value
+        val sb = StringBuilder()
+        var used = 0
+        var i = 0
+        while (i < value.length) {
+            val codePoint = value.codePointAt(i)
+            val charCount = Character.charCount(codePoint)
+            val chunk = value.substring(i, i + charCount)
+            val chunkBytes = chunk.toByteArray(Charsets.UTF_8).size
+            if (used + chunkBytes > maxBytes) break
+            sb.append(chunk)
+            used += chunkBytes
+            i += charCount
+        }
+        return sb.toString()
     }
 
     fun inferAudioFormat(filePath: String, mimeType: String?): String {
@@ -180,7 +207,10 @@ object MediaStoreStorageHelper {
             } catch (e: SecurityException) {
                 when {
                     sdkInt >= Build.VERSION_CODES.R -> buildDeleteConsent(resolver, songUri)
-                    e is RecoverableSecurityException -> StorageDeleteResult.NeedsConsent(e.userAction.actionIntent.intentSender)
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e is RecoverableSecurityException -> {
+                        extractRecoverableConsent(e)?.let { StorageDeleteResult.NeedsConsent(it) }
+                            ?: StorageDeleteResult.Failed(e.message ?: "Permission denied")
+                    }
                     else -> StorageDeleteResult.Failed(e.message ?: "Permission denied")
                 }
             } catch (e: Exception) {
@@ -192,7 +222,7 @@ object MediaStoreStorageHelper {
         // API 24–28: direct file deletion first, then sync MediaStore row.
         val file = File(filePath)
         val existed = file.exists()
-        val fileDeleted = !existed || runCatching { file.delete() }.getOrDefault(false)
+        val fileDeleted = existed && runCatching { file.delete() }.getOrDefault(false)
         var mediaStoreDeleted = false
         if (songUri != null) {
             mediaStoreDeleted = runCatching { resolver.delete(songUri, null, null) > 0 }.getOrDefault(false)
@@ -214,13 +244,24 @@ object MediaStoreStorageHelper {
         if (sanitizedName.isBlank()) {
             return StorageRenameResult.Failed("Filename cannot be empty")
         }
+        if (
+            sanitizedName.contains('/') ||
+            sanitizedName.contains('\\') ||
+            sanitizedName.contains('\u0000') ||
+            sanitizedName == "." ||
+            sanitizedName == ".."
+        ) {
+            return StorageRenameResult.Failed("Invalid filename")
+        }
         val oldFile = File(oldPath)
         val parentDir = oldFile.parentFile ?: return StorageRenameResult.Failed("Parent directory not found")
         val targetFile = File(parentDir, sanitizedName)
-        if (targetFile.exists() && targetFile.absolutePath != oldFile.absolutePath) {
+        val isSamePath = targetFile.absolutePath == oldFile.absolutePath
+        val isCaseOnlyRename = !isSamePath && oldFile.name.equals(targetFile.name, ignoreCase = true)
+        if (targetFile.exists() && !isSamePath && !isCaseOnlyRename) {
             return StorageRenameResult.Failed("A file with this name already exists")
         }
-        if (targetFile.absolutePath == oldFile.absolutePath) {
+        if (isSamePath) {
             return StorageRenameResult.Renamed(oldFile.absolutePath, oldFile.name)
         }
 
@@ -247,7 +288,10 @@ object MediaStoreStorageHelper {
             } catch (e: SecurityException) {
                 when {
                     sdkInt >= Build.VERSION_CODES.R -> buildWriteConsent(resolver, songUri)
-                    e is RecoverableSecurityException -> StorageRenameResult.NeedsConsent(e.userAction.actionIntent.intentSender)
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e is RecoverableSecurityException -> {
+                        extractRecoverableConsent(e)?.let { StorageRenameResult.NeedsConsent(it) }
+                            ?: StorageRenameResult.Failed(e.message ?: "Permission denied")
+                    }
                     else -> StorageRenameResult.Failed(e.message ?: "Permission denied")
                 }
             } catch (e: Exception) {
@@ -274,6 +318,14 @@ object MediaStoreStorageHelper {
             StorageRenameResult.Renamed(targetFile.absolutePath, targetFile.name)
         } else {
             StorageRenameResult.Failed("Failed to rename file on storage")
+        }
+    }
+
+    private fun extractRecoverableConsent(e: SecurityException): IntentSender? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e is RecoverableSecurityException) {
+            e.userAction.actionIntent.intentSender
+        } else {
+            null
         }
     }
 

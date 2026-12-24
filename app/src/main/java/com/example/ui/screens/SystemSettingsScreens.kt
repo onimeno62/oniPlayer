@@ -259,6 +259,7 @@ fun BackupSettingsScreen(
     var restoreWidgets by rememberSaveable { mutableStateOf(true) }
     var restorePresets by rememberSaveable { mutableStateOf(true) }
     var restorePlaylists by rememberSaveable { mutableStateOf(true) }
+    var restoreSongMetadata by rememberSaveable { mutableStateOf(true) }
     var lastReport by remember { mutableStateOf<String?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -267,7 +268,7 @@ fun BackupSettingsScreen(
             val result = runCatching {
                 val root = JSONObject()
                 root.put("format", "oniPlayer-backup")
-                root.put("version", 2)
+                root.put("version", com.example.data.backup.SongMetadataBackupCodec.BACKUP_VERSION_V3)
                 root.put("createdAt", System.currentTimeMillis())
                 root.put("playerSettings", PlayerSettingsStore.exportJson(context))
                 root.put("appearanceSettings", viewModel.exportAppearanceJson())
@@ -300,11 +301,14 @@ fun BackupSettingsScreen(
                 }
                 root.put("playlists", playlistArray)
 
+                val songMetadataArray = viewModel.exportSongMetadataJson()
+                root.put(com.example.data.backup.SongMetadataBackupCodec.KEY_SONG_METADATA, songMetadataArray)
+
                 withContext(Dispatchers.IO) {
                     context.contentResolver.openOutputStream(uri)?.use { it.write(root.toString(2).toByteArray()) }
                         ?: error("Cannot open file")
                 }
-                "Exported full v2 backup (${presetArray.length()} custom EQ presets, ${playlistArray.length()} playlists)"
+                "Exported full v3 backup (${presetArray.length()} custom EQ presets, ${playlistArray.length()} playlists, ${songMetadataArray.length()} song metadata records)"
             }
             val msg = result.getOrElse { "Backup failed: ${it.message ?: "error"}" }
             lastReport = msg
@@ -389,6 +393,12 @@ fun BackupSettingsScreen(
                     }
                     if (restored > 0) parts.add("$restored playlist(s)")
                 }
+                if (restoreSongMetadata) {
+                    val metaArray = root.optJSONArray(com.example.data.backup.SongMetadataBackupCodec.KEY_SONG_METADATA)
+                    val (updatedMeta, unmatchedMeta) = viewModel.importSongMetadataJson(metaArray)
+                    if (updatedMeta > 0) parts.add("$updatedMeta track metadata record(s)")
+                    missingSongs += unmatchedMeta
+                }
                 val summary = if (parts.isEmpty()) "Nothing new to restore" else "Restored ${parts.joinToString(", ")}"
                 if (missingSongs > 0) "$summary ($missingSongs track reference(s) missing on device)" else summary
             }
@@ -403,18 +413,18 @@ fun BackupSettingsScreen(
 
     SettingsPage(
         title = "Backup & Reset",
-        subtitle = "Full v2 snapshots including appearance, lyrics, widgets, EQ presets, and playlists",
+        subtitle = "Full v3 snapshots including settings, EQ presets, playlists, favorites, ratings, lyrics & play counts",
         onBack = onBack,
         backButtonTestTag = "backup_back_button"
     ) {
         item {
             SettingSection(
                 title = "Backup",
-                description = "Saves every setting store, custom EQ presets, lyric offsets, widget toggles, and playlists to JSON."
+                description = "Saves every setting store, custom EQ presets, lyric offsets, widget toggles, playlists, and per-song favorites, ratings, lyrics & play counts to JSON."
             ) {
                 SettingsActionRow(
                     title = "Create full backup",
-                    description = "Export a versioned snapshot to Downloads, Drive, or any folder.",
+                    description = "Export a versioned v3 snapshot to Downloads, Drive, or any folder.",
                     icon = Icons.Default.Backup,
                     onClick = {
                         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
@@ -425,7 +435,7 @@ fun BackupSettingsScreen(
                 SettingDivider()
                 SettingsActionRow(
                     title = "Restore from backup",
-                    description = "Supports both v2 full snapshots and legacy v1 files.",
+                    description = "Supports v3 full snapshots plus legacy v2 and v1 files.",
                     icon = Icons.Default.Restore,
                     onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
                     testTag = "setting_backup_import"
@@ -451,6 +461,8 @@ fun BackupSettingsScreen(
                 SwitchSettingRow(title = "Custom EQ presets", description = "Adds custom presets without overwriting existing ones.", checked = restorePresets, onCheckedChange = { restorePresets = it }, testTag = "restore_opt_presets")
                 SettingDivider()
                 SwitchSettingRow(title = "Playlists", description = "Reports any track references missing from this device.", checked = restorePlaylists, onCheckedChange = { restorePlaylists = it }, testTag = "restore_opt_playlists")
+                SettingDivider()
+                SwitchSettingRow(title = "Favorites, ratings, lyrics & play counts", description = "Merges safely by ID or file path without overwriting existing lyrics or higher play counts.", checked = restoreSongMetadata, onCheckedChange = { restoreSongMetadata = it }, testTag = "restore_opt_song_metadata")
             }
         }
         item {
@@ -732,7 +744,7 @@ private val HelpFaq = listOf(
     "Help info icons are hidden" to "Tap the help icon in the top-right corner of Settings (or toggle Show help icons inside Interaction & Accessibility) whenever you want inline explanations.",
     "Music is too quiet or unbalanced" to "Use Audio & Equalizer for Volume boost, Stereo L/R Balance, and ReplayGain normalization. Keep boost moderate to avoid clipping.",
     "Audio keeps playing over calls or other apps" to "Enable Playback > Pause for other audio so oniPlayer respects audio focus.",
-    "Moving to a new phone" to "Use Backup & Reset > Create full backup (v2 JSON). It saves playback, audio, appearance, lyrics offsets, widgets, custom EQ presets, and playlists with selective restore."
+    "Moving to a new phone" to "Use Backup & Reset > Create full backup (v3 JSON). It saves playback, audio, appearance, lyrics offsets, widgets, custom EQ presets, playlists, and per-song favorites, ratings, lyrics, and play counts with selective restore."
 )
 
 @Composable

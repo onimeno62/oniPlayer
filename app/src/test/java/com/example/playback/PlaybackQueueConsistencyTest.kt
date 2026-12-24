@@ -707,8 +707,15 @@ class PlaybackQueueConsistencyTest {
             assertTrue(fresh.player.shuffleModeEnabled)
             assertEquals(ShuffleMode.DISCOVER, state.shuffleMode)
             assertEquals(false, state.isPlaying)
-            assertEquals(listOf("song_1", "song_2", "song_3"), persistence.load()?.queueIds)
-            assertTrue(persistence.load()?.shuffleEnabled == true)
+            val saved = awaitPersistedQueue(listOf("song_1", "song_2", "song_3"))
+            assertEquals(listOf("song_1", "song_2", "song_3"), saved?.queueIds)
+            val start = System.currentTimeMillis()
+            var persistedShuffle = saved?.shuffleEnabled == true
+            while (!persistedShuffle && System.currentTimeMillis() - start < 1000L) {
+                kotlinx.coroutines.delay(20)
+                persistedShuffle = persistence.load()?.shuffleEnabled == true
+            }
+            assertTrue(persistedShuffle)
         } finally {
             fresh.release()
         }
@@ -739,8 +746,15 @@ class PlaybackQueueConsistencyTest {
             assertEquals("song_3", state.currentSong?.id)
             assertEquals(RepeatMode.SINGLE, state.repeatMode)
             assertEquals(false, state.isPlaying)
-            assertEquals(listOf("song_1", "song_2", "song_3"), persistence.load()?.queueIds)
-            assertEquals(RepeatMode.SINGLE, persistence.load()?.repeatMode)
+            val saved = awaitPersistedQueue(listOf("song_1", "song_2", "song_3"))
+            assertEquals(listOf("song_1", "song_2", "song_3"), saved?.queueIds)
+            val start = System.currentTimeMillis()
+            var persistedRepeat = saved?.repeatMode
+            while (persistedRepeat != RepeatMode.SINGLE && System.currentTimeMillis() - start < 1000L) {
+                kotlinx.coroutines.delay(20)
+                persistedRepeat = persistence.load()?.repeatMode
+            }
+            assertEquals(RepeatMode.SINGLE, persistedRepeat)
         } finally {
             fresh.release()
         }

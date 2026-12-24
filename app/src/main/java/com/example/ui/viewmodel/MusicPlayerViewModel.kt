@@ -43,29 +43,13 @@ import org.json.JSONArray
 import java.io.File
 
 private val android.content.Context.dataStore: DataStore<Preferences> get() = oniSettingsDataStore
-private val THEME_OPTION_KEY = stringPreferencesKey("theme_option")
-private val ACCENT_COLOR_KEY = stringPreferencesKey("accent_color_hex")
-private val MATERIAL_YOU_KEY = booleanPreferencesKey("material_you_enabled")
-private val GLASS_EFFECT_KEY = booleanPreferencesKey("glass_effect_enabled")
-private val BLUR_STRENGTH_KEY = floatPreferencesKey("blur_strength")
-private val CORNER_RADIUS_KEY = floatPreferencesKey("corner_radius")
-private val BACKGROUND_TRANSPARENCY_KEY = floatPreferencesKey("background_transparency")
-private val REDUCE_MOTION_KEY = booleanPreferencesKey("reduce_motion_enabled")
-private val NOW_PLAYING_EFFECT_KEY = intPreferencesKey("now_playing_effect")
-private val PLAYER_SEEKBAR_STYLE_KEY = intPreferencesKey("player_seekbar_style")
-private val PLAYER_LYRIC_MODE_KEY = intPreferencesKey("player_lyric_mode")
-private val PLAYER_LYRIC_LINES_KEY = intPreferencesKey("player_lyric_lines")
-private val PLAYER_AUDIO_VISUALIZER_KEY = intPreferencesKey("player_audio_visualizer")
-private val PLAYER_BOTTOM_NAV_KEY = booleanPreferencesKey("player_bottom_nav_v2")
-private val AUTO_SEARCH_ARTIST_DATA_KEY = booleanPreferencesKey("auto_search_artist_data")
-private val AUTO_SEARCH_WIFI_ONLY_KEY = booleanPreferencesKey("auto_search_wifi_only")
-private val AUTO_DOWNLOAD_LYRICS_KEY = booleanPreferencesKey("auto_download_lyrics")
-private val AUTO_DOWNLOAD_LYRICS_WIFI_ONLY_KEY = booleanPreferencesKey("auto_download_lyrics_wifi_only")
-private val PLAYBACK_DELAY_KEY = intPreferencesKey("playback_delay_seconds")
-private val CROSSFADE_ENABLED_KEY = booleanPreferencesKey("crossfade_enabled")
-private val CROSSFADE_DURATION_KEY = intPreferencesKey("crossfade_duration_seconds")
-private val USE_ARTWORK_ACCENT_KEY = booleanPreferencesKey("use_artwork_accent")
-private val UI_FONT_SCALE_KEY = floatPreferencesKey("ui_font_scale")
+private val AUTO_SEARCH_ARTIST_DATA_KEY = AppearancePreferencesDelegate.AUTO_SEARCH_ARTIST_DATA_KEY
+private val AUTO_SEARCH_WIFI_ONLY_KEY = AppearancePreferencesDelegate.AUTO_SEARCH_WIFI_ONLY_KEY
+private val AUTO_DOWNLOAD_LYRICS_KEY = AppearancePreferencesDelegate.AUTO_DOWNLOAD_LYRICS_KEY
+private val AUTO_DOWNLOAD_LYRICS_WIFI_ONLY_KEY = AppearancePreferencesDelegate.AUTO_DOWNLOAD_LYRICS_WIFI_ONLY_KEY
+private val PLAYBACK_DELAY_KEY = AppearancePreferencesDelegate.PLAYBACK_DELAY_KEY
+private val CROSSFADE_ENABLED_KEY = AppearancePreferencesDelegate.CROSSFADE_ENABLED_KEY
+private val CROSSFADE_DURATION_KEY = AppearancePreferencesDelegate.CROSSFADE_DURATION_KEY
 
 class EngineStateFlowDelegate<T>(
     private val flow: StateFlow<T>,
@@ -116,60 +100,25 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     var playlistsListIndex: Int = 0
     var playlistsListOffset: Int = 0
 
-    // User selected theme state
-    private val _currentTheme = MutableStateFlow(OniTheme.HIGH_DENSITY)
-    val currentTheme: StateFlow<OniTheme> = _currentTheme.asStateFlow()
+    private val appearancePrefs = AppearancePreferencesDelegate(application, viewModelScope)
 
-    // User selected theme option name ("Light", "Dark", "AMOLED", "Follow System")
-    private val _selectedThemeOption = MutableStateFlow("Dark")
-    val selectedThemeOption: StateFlow<String> = _selectedThemeOption.asStateFlow()
-
-    // Custom Accent Color hex string (defaulting to Default Skin Blue: #3B73E3)
-    private val _customAccentColor = MutableStateFlow("#3B73E3")
-    val customAccentColor: StateFlow<String> = _customAccentColor.asStateFlow()
-
-    // Material You toggle state (default false)
-    private val _materialYouEnabled = MutableStateFlow(false)
-    val materialYouEnabled: StateFlow<Boolean> = _materialYouEnabled.asStateFlow()
-
-    // Dynamic accent extracted from current song artwork (opt-in so custom/Material You stays authoritative)
-    private val _useArtworkAccent = MutableStateFlow(false)
-    val useArtworkAccent: StateFlow<Boolean> = _useArtworkAccent.asStateFlow()
-
-    // App-wide UI text scale factor (0.9..1.2)
-    private val _uiFontScale = MutableStateFlow(1f)
-    val uiFontScale: StateFlow<Float> = _uiFontScale.asStateFlow()
-
-    // Glass Effect toggle state (default true)
-    private val _glassEffectEnabled = MutableStateFlow(true)
-    val glassEffectEnabled: StateFlow<Boolean> = _glassEffectEnabled.asStateFlow()
-
-    // Blur strength state (default 20f, range 0-100)
-    private val _blurStrength = MutableStateFlow(20f)
-    val blurStrength: StateFlow<Float> = _blurStrength.asStateFlow()
-
-    // Corner radius state (default 16f, range 8-32)
-    private val _cornerRadius = MutableStateFlow(16f)
-    val cornerRadius: StateFlow<Float> = _cornerRadius.asStateFlow()
-
-    // Reduce Motion state (default false)
-    private val _reduceMotionEnabled = MutableStateFlow(false)
-    val reduceMotionEnabled: StateFlow<Boolean> = _reduceMotionEnabled.asStateFlow()
-
-    // 0 Off, 1 Pulse, 2 Glow.
-    private val _nowPlayingEffect = MutableStateFlow(1)
-    val nowPlayingEffect: StateFlow<Int> = _nowPlayingEffect.asStateFlow()
-
-    private val _playerSeekBarStyle = MutableStateFlow(0)
-    val playerSeekBarStyle: StateFlow<Int> = _playerSeekBarStyle.asStateFlow()
-    private val _playerLyricMode = MutableStateFlow(0)
-    val playerLyricMode: StateFlow<Int> = _playerLyricMode.asStateFlow()
-    private val _playerLyricLines = MutableStateFlow(2)
-    val playerLyricLines: StateFlow<Int> = _playerLyricLines.asStateFlow()
-    private val _playerAudioVisualizer = MutableStateFlow(0)
-    val playerAudioVisualizer: StateFlow<Int> = _playerAudioVisualizer.asStateFlow()
-    private val _playerBottomNav = MutableStateFlow(true)
-    val playerBottomNav: StateFlow<Boolean> = _playerBottomNav.asStateFlow()
+    val currentTheme: StateFlow<OniTheme> get() = appearancePrefs.currentTheme
+    val selectedThemeOption: StateFlow<String> get() = appearancePrefs.selectedThemeOption
+    val customAccentColor: StateFlow<String> get() = appearancePrefs.customAccentColor
+    val materialYouEnabled: StateFlow<Boolean> get() = appearancePrefs.materialYouEnabled
+    val useArtworkAccent: StateFlow<Boolean> get() = appearancePrefs.useArtworkAccent
+    val uiFontScale: StateFlow<Float> get() = appearancePrefs.uiFontScale
+    val glassEffectEnabled: StateFlow<Boolean> get() = appearancePrefs.glassEffectEnabled
+    val blurStrength: StateFlow<Float> get() = appearancePrefs.blurStrength
+    val cornerRadius: StateFlow<Float> get() = appearancePrefs.cornerRadius
+    val reduceMotionEnabled: StateFlow<Boolean> get() = appearancePrefs.reduceMotionEnabled
+    val nowPlayingEffect: StateFlow<Int> get() = appearancePrefs.nowPlayingEffect
+    val playerSeekBarStyle: StateFlow<Int> get() = appearancePrefs.playerSeekBarStyle
+    val playerLyricMode: StateFlow<Int> get() = appearancePrefs.playerLyricMode
+    val playerLyricLines: StateFlow<Int> get() = appearancePrefs.playerLyricLines
+    val playerAudioVisualizer: StateFlow<Int> get() = appearancePrefs.playerAudioVisualizer
+    val playerBottomNav: StateFlow<Boolean> get() = appearancePrefs.playerBottomNav
+    val playerLayoutStyle: StateFlow<Int> get() = appearancePrefs.playerLayoutStyle
 
     private val _nextSongDelaySeconds = MutableStateFlow(0)
     val nextSongDelaySeconds: StateFlow<Int> = _nextSongDelaySeconds.asStateFlow()
@@ -184,9 +133,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private val _crossfadeDurationSeconds = MutableStateFlow(5)
     val crossfadeDurationSeconds: StateFlow<Int> = _crossfadeDurationSeconds.asStateFlow()
 
-    // Background transparency state (default 50f, range 0-100)
-    private val _backgroundTransparency = MutableStateFlow(50f)
-    val backgroundTransparency: StateFlow<Float> = _backgroundTransparency.asStateFlow()
+    val backgroundTransparency: StateFlow<Float> get() = appearancePrefs.backgroundTransparency
 
     // Screen selection / Tab state
     private val _currentTab = MutableStateFlow(1) // 0: Songs/Library, 1: Player, 2: Equalizer, 3: Settings
@@ -374,6 +321,44 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     private val _sleepTimerMode = MutableStateFlow(SleepTimerMode.DURATION)
     val sleepTimerMode: StateFlow<SleepTimerMode> = _sleepTimerMode.asStateFlow()
 
+    data class SleepTimerResumePoint(
+        val songId: String,
+        val songTitle: String,
+        val positionMs: Long
+    )
+
+    private val _sleepTimerResumePoint = MutableStateFlow<SleepTimerResumePoint?>(null)
+    val sleepTimerResumePoint: StateFlow<SleepTimerResumePoint?> = _sleepTimerResumePoint.asStateFlow()
+
+    fun dismissSleepTimerResume() {
+        _sleepTimerResumePoint.value = null
+    }
+
+    fun resumeFromSleepTimer() {
+        val point = _sleepTimerResumePoint.value ?: return
+        _sleepTimerResumePoint.value = null
+        if (audioEngine.currentSong.value?.id == point.songId) {
+            seekTo(point.positionMs)
+            if (!audioEngine.isPlaying.value) togglePlayPause()
+        } else {
+            val target = allSongs.value.firstOrNull { it.id == point.songId } ?: return
+            playSong(target, listOf(target))
+            seekTo(point.positionMs)
+        }
+    }
+
+    private fun captureSleepTimerResumePoint() {
+        val song = audioEngine.currentSong.value ?: return
+        val pos = audioEngine.state.value.positionMs.coerceAtLeast(0L)
+        if (pos > 0L) {
+            _sleepTimerResumePoint.value = SleepTimerResumePoint(
+                songId = song.id,
+                songTitle = song.displayTitle,
+                positionMs = pos
+            )
+        }
+    }
+
     private var sleepTimerJob: Job? = null
     private var sleepFadeJob: Job? = null
 
@@ -403,6 +388,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                         audioEngine.setSleepFadeVolume(1f - i.toFloat() / steps.toFloat())
                         kotlinx.coroutines.delay(stepDelayMs)
                     }
+                    captureSleepTimerResumePoint()
                     audioEngine.pause()
                     audioEngine.setSleepFadeVolume(1f)
                     _sleepTimerMinutesLeft.value = 0
@@ -411,6 +397,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 } else {
                     kotlinx.coroutines.delay(60_000L)
                     if (current <= 1) {
+                        captureSleepTimerResumePoint()
                         _sleepTimerMinutesLeft.value = 0
                         _isSleepTimerRunning.value = false
                         audioEngine.pause()
@@ -586,34 +573,25 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         initialValue = PlayerUiState()
     )
 
-    // Equalizer UI Binding states
-    private val _currentPresetName = MutableStateFlow("Flat")
-    val currentPresetName: StateFlow<String> = _currentPresetName.asStateFlow()
+    private val playlistAndEq by lazy {
+        PlaylistAndEqDelegate(
+            scope = viewModelScope,
+            audioEngine = audioEngine,
+            repository = repository,
+            songDao = database.songDao(),
+            activePlaylist = _activePlaylist
+        )
+    }
 
-    private val _eqBand60Hz = MutableStateFlow(0f)
-    val eqBand60Hz: StateFlow<Float> = _eqBand60Hz.asStateFlow()
-
-    private val _eqBand230Hz = MutableStateFlow(0f)
-    val eqBand230Hz: StateFlow<Float> = _eqBand230Hz.asStateFlow()
-
-    private val _eqBand910Hz = MutableStateFlow(0f)
-    val eqBand910Hz: StateFlow<Float> = _eqBand910Hz.asStateFlow()
-
-    private val _eqBand4kHz = MutableStateFlow(0f)
-    val eqBand4kHz: StateFlow<Float> = _eqBand4kHz.asStateFlow()
-
-    private val _eqBand14kHz = MutableStateFlow(0f)
-    val eqBand14kHz: StateFlow<Float> = _eqBand14kHz.asStateFlow()
-
-    private val _eqBassBoost = MutableStateFlow(0f)
-    val eqBassBoost: StateFlow<Float> = _eqBassBoost.asStateFlow()
-
-    private val _eqVirtualizer = MutableStateFlow(0f)
-    val eqVirtualizer: StateFlow<Float> = _eqVirtualizer.asStateFlow()
-
-    private val _isVocalReductionActive = MutableStateFlow(false)
-    val isVocalReductionActive: StateFlow<Boolean> = _isVocalReductionActive.asStateFlow()
-    private var preVocalReductionGains: FloatArray? = null
+    val currentPresetName: StateFlow<String> get() = playlistAndEq.currentPresetName
+    val eqBand60Hz: StateFlow<Float> get() = playlistAndEq.eqBand60Hz
+    val eqBand230Hz: StateFlow<Float> get() = playlistAndEq.eqBand230Hz
+    val eqBand910Hz: StateFlow<Float> get() = playlistAndEq.eqBand910Hz
+    val eqBand4kHz: StateFlow<Float> get() = playlistAndEq.eqBand4kHz
+    val eqBand14kHz: StateFlow<Float> get() = playlistAndEq.eqBand14kHz
+    val eqBassBoost: StateFlow<Float> get() = playlistAndEq.eqBassBoost
+    val eqVirtualizer: StateFlow<Float> get() = playlistAndEq.eqVirtualizer
+    val isVocalReductionActive: StateFlow<Boolean> get() = playlistAndEq.isVocalReductionActive
 
     private val lyricsTranslationCache = mutableMapOf<String, String>()
 
@@ -623,22 +601,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         viewModelScope.launch {
             try {
                 getApplication<Application>().dataStore.data.collect { preferences ->
-                    _selectedThemeOption.value = preferences[THEME_OPTION_KEY] ?: "Dark"
-                    _customAccentColor.value = preferences[ACCENT_COLOR_KEY] ?: "#3B73E3"
-                    _materialYouEnabled.value = preferences[MATERIAL_YOU_KEY] ?: false
-                    _useArtworkAccent.value = preferences[USE_ARTWORK_ACCENT_KEY] ?: false
-                    _uiFontScale.value = (preferences[UI_FONT_SCALE_KEY] ?: 1f).coerceIn(0.85f, 1.25f)
-                    _glassEffectEnabled.value = preferences[GLASS_EFFECT_KEY] ?: true
-                    _blurStrength.value = preferences[BLUR_STRENGTH_KEY] ?: 20f
-                    _nowPlayingEffect.value = (preferences[NOW_PLAYING_EFFECT_KEY] ?: 1).coerceIn(0, 2)
-                    _playerSeekBarStyle.value = (preferences[PLAYER_SEEKBAR_STYLE_KEY] ?: 0).coerceIn(0, 4)
-                    _playerLyricMode.value = (preferences[PLAYER_LYRIC_MODE_KEY] ?: 0).coerceIn(0, 2)
-                    _playerLyricLines.value = (preferences[PLAYER_LYRIC_LINES_KEY] ?: 2).coerceIn(1, 3)
-                    _playerAudioVisualizer.value = (preferences[PLAYER_AUDIO_VISUALIZER_KEY] ?: 0).coerceIn(0, 4)
-                    _playerBottomNav.value = preferences[PLAYER_BOTTOM_NAV_KEY] ?: true
-                    _cornerRadius.value = preferences[CORNER_RADIUS_KEY] ?: 16f
-                    _backgroundTransparency.value = preferences[BACKGROUND_TRANSPARENCY_KEY] ?: 50f
-                    _reduceMotionEnabled.value = preferences[REDUCE_MOTION_KEY] ?: false
+                    appearancePrefs.applyFromPreferences(preferences)
                     _autoSearchArtistData.value = preferences[AUTO_SEARCH_ARTIST_DATA_KEY] ?: true
                     _autoSearchWifiOnly.value = preferences[AUTO_SEARCH_WIFI_ONLY_KEY] ?: true
                     _isAutoDownloadEnabled.value = preferences[AUTO_DOWNLOAD_LYRICS_KEY] ?: true
@@ -760,262 +723,45 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         _pendingSearchLaunch.value = null
     }
 
-    fun setTheme(theme: OniTheme) {
-        _currentTheme.value = theme
+    fun setTheme(theme: OniTheme) = appearancePrefs.setTheme(theme)
+    fun updateThemeFromOption(option: String, isSystemDark: Boolean) = appearancePrefs.updateThemeFromOption(option, isSystemDark)
+    fun setThemeOption(option: String, isSystemDark: Boolean) = appearancePrefs.setThemeOption(option, isSystemDark)
+    fun setCustomAccentColor(hex: String) = appearancePrefs.setCustomAccentColor(hex)
+    fun setMaterialYouEnabled(enabled: Boolean) = appearancePrefs.setMaterialYouEnabled(enabled)
+    fun setUseArtworkAccent(enabled: Boolean) = appearancePrefs.setUseArtworkAccent(enabled)
+    fun setUiFontScale(scale: Float) = appearancePrefs.setUiFontScale(scale)
+    fun setGlassEffectEnabled(enabled: Boolean) = appearancePrefs.setGlassEffectEnabled(enabled)
+    fun setBlurStrength(strength: Float) = appearancePrefs.setBlurStrength(strength)
+    fun setCornerRadius(radius: Float) = appearancePrefs.setCornerRadius(radius)
+    fun setBackgroundTransparency(transparency: Float) = appearancePrefs.setBackgroundTransparency(transparency)
+    fun setPlayerSeekBarStyle(style: Int) = appearancePrefs.setPlayerSeekBarStyle(style)
+    fun setPlayerLyricMode(mode: Int) = appearancePrefs.setPlayerLyricMode(mode)
+    fun setPlayerLyricLines(lines: Int) = appearancePrefs.setPlayerLyricLines(lines)
+    fun setPlayerAudioVisualizer(mode: Int) = appearancePrefs.setPlayerAudioVisualizer(mode)
+    fun setPlayerBottomNav(enabled: Boolean) = appearancePrefs.setPlayerBottomNav(enabled)
+    fun setPlayerLayoutStyle(style: Int) = appearancePrefs.setPlayerLayoutStyle(style)
+    fun setNowPlayingEffect(effect: Int) = appearancePrefs.setNowPlayingEffect(effect)
+    fun setReduceMotionEnabled(enabled: Boolean) = appearancePrefs.setReduceMotionEnabled(enabled)
+    fun resetAppearancePreferences() = appearancePrefs.resetDefaults()
+    suspend fun exportAppearanceJson(): org.json.JSONObject = appearancePrefs.exportJson()
+    suspend fun importAppearanceJson(source: org.json.JSONObject) = appearancePrefs.importJson(source)
+
+    suspend fun exportSongMetadataJson(): org.json.JSONArray = withContext(Dispatchers.IO) {
+        val songs = database.songDao().getAllSongsSuspend()
+        com.example.data.backup.SongMetadataBackupCodec.exportJson(songs)
     }
 
-    fun updateThemeFromOption(option: String, isSystemDark: Boolean) {
-        val theme = when (option) {
-            "Light" -> OniTheme.AERO_LIGHT
-            "Dark" -> OniTheme.CLASSIC_DARK
-            "AMOLED" -> OniTheme.COSMIC_OBSIDIAN
-            "Follow System" -> if (isSystemDark) OniTheme.CLASSIC_DARK else OniTheme.AERO_LIGHT
-            else -> OniTheme.CLASSIC_DARK
+    suspend fun importSongMetadataJson(
+        source: org.json.JSONArray?
+    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val entries = com.example.data.backup.SongMetadataBackupCodec.parseEntries(source)
+        if (entries.isEmpty()) return@withContext 0 to 0
+        val library = database.songDao().getAllSongsSuspend()
+        val plan = com.example.data.backup.SongMetadataBackupCodec.planRestore(entries, library)
+        if (plan.updates.isNotEmpty()) {
+            database.songDao().insertSongs(plan.updates)
         }
-        _currentTheme.value = theme
-    }
-
-    fun setThemeOption(option: String, isSystemDark: Boolean) {
-        _selectedThemeOption.value = option
-        updateThemeFromOption(option, isSystemDark)
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                getApplication<Application>().dataStore.edit { preferences ->
-                    preferences[THEME_OPTION_KEY] = option
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving theme option: ${e.message}")
-            }
-        }
-    }
-
-    fun setCustomAccentColor(hex: String) {
-        _customAccentColor.value = hex
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                getApplication<Application>().dataStore.edit { preferences ->
-                    preferences[ACCENT_COLOR_KEY] = hex
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving custom accent color: ${e.message}")
-            }
-        }
-    }
-
-    fun setMaterialYouEnabled(enabled: Boolean) {
-        _materialYouEnabled.value = enabled
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                getApplication<Application>().dataStore.edit { preferences ->
-                    preferences[MATERIAL_YOU_KEY] = enabled
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving material you preference: ${e.message}")
-            }
-        }
-    }
-
-    fun setUseArtworkAccent(enabled: Boolean) {
-        _useArtworkAccent.value = enabled
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                getApplication<Application>().dataStore.edit { preferences ->
-                    preferences[USE_ARTWORK_ACCENT_KEY] = enabled
-                }
-            }
-        }
-    }
-
-    fun setUiFontScale(scale: Float) {
-        val value = scale.coerceIn(0.85f, 1.25f)
-        _uiFontScale.value = value
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                getApplication<Application>().dataStore.edit { preferences ->
-                    preferences[UI_FONT_SCALE_KEY] = value
-                }
-            }
-        }
-    }
-
-    fun setGlassEffectEnabled(enabled: Boolean) {
-        _glassEffectEnabled.value = enabled
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                getApplication<Application>().dataStore.edit { preferences ->
-                    preferences[GLASS_EFFECT_KEY] = enabled
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving glass effect preference: ${e.message}")
-            }
-        }
-    }
-
-    fun setBlurStrength(strength: Float) {
-        _blurStrength.value = strength
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                getApplication<Application>().dataStore.edit { preferences ->
-                    preferences[BLUR_STRENGTH_KEY] = strength
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving blur strength preference: ${e.message}")
-            }
-        }
-    }
-
-    fun setCornerRadius(radius: Float) {
-        _cornerRadius.value = radius
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                getApplication<Application>().dataStore.edit { preferences ->
-                    preferences[CORNER_RADIUS_KEY] = radius
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving corner radius preference: ${e.message}")
-            }
-        }
-    }
-
-    fun setBackgroundTransparency(transparency: Float) {
-        _backgroundTransparency.value = transparency
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                getApplication<Application>().dataStore.edit { preferences ->
-                    preferences[BACKGROUND_TRANSPARENCY_KEY] = transparency
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving background transparency preference: ${e.message}")
-            }
-        }
-    }
-
-    fun setPlayerSeekBarStyle(style: Int) {
-        val value = style.coerceIn(0, 4)
-        _playerSeekBarStyle.value = value
-        viewModelScope.launch(Dispatchers.IO) { getApplication<Application>().dataStore.edit { it[PLAYER_SEEKBAR_STYLE_KEY] = value } }
-    }
-
-    fun setPlayerLyricMode(mode: Int) {
-        val value = mode.coerceIn(0, 2)
-        _playerLyricMode.value = value
-        viewModelScope.launch(Dispatchers.IO) { getApplication<Application>().dataStore.edit { it[PLAYER_LYRIC_MODE_KEY] = value } }
-    }
-
-    fun setPlayerLyricLines(lines: Int) {
-        val value = lines.coerceIn(1, 3)
-        _playerLyricLines.value = value
-        viewModelScope.launch(Dispatchers.IO) { getApplication<Application>().dataStore.edit { it[PLAYER_LYRIC_LINES_KEY] = value } }
-    }
-
-    fun setPlayerAudioVisualizer(mode: Int) {
-        val value = mode.coerceIn(0, 4)
-        _playerAudioVisualizer.value = value
-        viewModelScope.launch(Dispatchers.IO) {
-            getApplication<Application>().dataStore.edit { it[PLAYER_AUDIO_VISUALIZER_KEY] = value }
-        }
-    }
-
-    fun setPlayerBottomNav(enabled: Boolean) {
-        _playerBottomNav.value = enabled
-        viewModelScope.launch(Dispatchers.IO) { getApplication<Application>().dataStore.edit { it[PLAYER_BOTTOM_NAV_KEY] = enabled } }
-    }
-
-    fun setNowPlayingEffect(effect: Int) {
-        val value = effect.coerceIn(0, 2)
-        _nowPlayingEffect.value = value
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching { getApplication<Application>().dataStore.edit { it[NOW_PLAYING_EFFECT_KEY] = value } }
-        }
-    }
-
-    fun setReduceMotionEnabled(enabled: Boolean) {
-        _reduceMotionEnabled.value = enabled
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                getApplication<Application>().dataStore.edit { preferences ->
-                    preferences[REDUCE_MOTION_KEY] = enabled
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving reduce motion preference: ${e.message}")
-            }
-        }
-    }
-
-    fun resetAppearancePreferences() {
-        setThemeOption("Dark", false)
-        setCustomAccentColor("#3B73E3")
-        setMaterialYouEnabled(false)
-        setUseArtworkAccent(false)
-        setUiFontScale(1f)
-        setGlassEffectEnabled(true)
-        setBlurStrength(20f)
-        setCornerRadius(16f)
-        setBackgroundTransparency(50f)
-        setReduceMotionEnabled(false)
-        setNowPlayingEffect(1)
-        setPlayerSeekBarStyle(0)
-        setPlayerLyricMode(0)
-        setPlayerLyricLines(2)
-        setPlayerAudioVisualizer(0)
-        setPlayerBottomNav(true)
-    }
-
-    suspend fun exportAppearanceJson(): org.json.JSONObject {
-        val prefs = getApplication<Application>().dataStore.data.first()
-        return org.json.JSONObject().apply {
-            prefs[THEME_OPTION_KEY]?.let { put("theme_option", it) }
-            prefs[ACCENT_COLOR_KEY]?.let { put("accent_color_hex", it) }
-            prefs[MATERIAL_YOU_KEY]?.let { put("material_you_enabled", it) }
-            prefs[USE_ARTWORK_ACCENT_KEY]?.let { put("use_artwork_accent", it) }
-            prefs[UI_FONT_SCALE_KEY]?.let { put("ui_font_scale", it.toDouble()) }
-            prefs[GLASS_EFFECT_KEY]?.let { put("glass_effect_enabled", it) }
-            prefs[BLUR_STRENGTH_KEY]?.let { put("blur_strength", it.toDouble()) }
-            prefs[CORNER_RADIUS_KEY]?.let { put("corner_radius", it.toDouble()) }
-            prefs[BACKGROUND_TRANSPARENCY_KEY]?.let { put("background_transparency", it.toDouble()) }
-            prefs[REDUCE_MOTION_KEY]?.let { put("reduce_motion_enabled", it) }
-            prefs[NOW_PLAYING_EFFECT_KEY]?.let { put("now_playing_effect", it) }
-            prefs[PLAYER_SEEKBAR_STYLE_KEY]?.let { put("player_seekbar_style", it) }
-            prefs[PLAYER_LYRIC_MODE_KEY]?.let { put("player_lyric_mode", it) }
-            prefs[PLAYER_LYRIC_LINES_KEY]?.let { put("player_lyric_lines", it) }
-            prefs[PLAYER_AUDIO_VISUALIZER_KEY]?.let { put("player_audio_visualizer", it) }
-            prefs[PLAYER_BOTTOM_NAV_KEY]?.let { put("player_bottom_nav_v2", it) }
-            prefs[PLAYBACK_DELAY_KEY]?.let { put("playback_delay", it) }
-            prefs[CROSSFADE_ENABLED_KEY]?.let { put("crossfade_enabled", it) }
-            prefs[CROSSFADE_DURATION_KEY]?.let { put("crossfade_duration", it) }
-            prefs[AUTO_SEARCH_ARTIST_DATA_KEY]?.let { put("auto_search_artist_data", it) }
-            prefs[AUTO_SEARCH_WIFI_ONLY_KEY]?.let { put("auto_search_wifi_only", it) }
-            prefs[AUTO_DOWNLOAD_LYRICS_KEY]?.let { put("auto_download_lyrics", it) }
-            prefs[AUTO_DOWNLOAD_LYRICS_WIFI_ONLY_KEY]?.let { put("auto_download_lyrics_wifi_only", it) }
-        }
-    }
-
-    suspend fun importAppearanceJson(source: org.json.JSONObject) {
-        getApplication<Application>().dataStore.edit { prefs ->
-            if (source.has("theme_option")) prefs[THEME_OPTION_KEY] = source.getString("theme_option")
-            if (source.has("accent_color_hex")) prefs[ACCENT_COLOR_KEY] = source.getString("accent_color_hex")
-            if (source.has("material_you_enabled")) prefs[MATERIAL_YOU_KEY] = source.getBoolean("material_you_enabled")
-            if (source.has("use_artwork_accent")) prefs[USE_ARTWORK_ACCENT_KEY] = source.getBoolean("use_artwork_accent")
-            if (source.has("ui_font_scale")) prefs[UI_FONT_SCALE_KEY] = source.getDouble("ui_font_scale").toFloat().coerceIn(0.85f, 1.25f)
-            if (source.has("glass_effect_enabled")) prefs[GLASS_EFFECT_KEY] = source.getBoolean("glass_effect_enabled")
-            if (source.has("blur_strength")) prefs[BLUR_STRENGTH_KEY] = source.getDouble("blur_strength").toFloat()
-            if (source.has("corner_radius")) prefs[CORNER_RADIUS_KEY] = source.getDouble("corner_radius").toFloat()
-            if (source.has("background_transparency")) prefs[BACKGROUND_TRANSPARENCY_KEY] = source.getDouble("background_transparency").toFloat()
-            if (source.has("reduce_motion_enabled")) prefs[REDUCE_MOTION_KEY] = source.getBoolean("reduce_motion_enabled")
-            if (source.has("now_playing_effect")) prefs[NOW_PLAYING_EFFECT_KEY] = source.getInt("now_playing_effect").coerceIn(0, 2)
-            if (source.has("player_seekbar_style")) prefs[PLAYER_SEEKBAR_STYLE_KEY] = source.getInt("player_seekbar_style").coerceIn(0, 4)
-            if (source.has("player_lyric_mode")) prefs[PLAYER_LYRIC_MODE_KEY] = source.getInt("player_lyric_mode").coerceIn(0, 2)
-            if (source.has("player_lyric_lines")) prefs[PLAYER_LYRIC_LINES_KEY] = source.getInt("player_lyric_lines").coerceIn(1, 3)
-            if (source.has("player_audio_visualizer")) prefs[PLAYER_AUDIO_VISUALIZER_KEY] = source.getInt("player_audio_visualizer").coerceIn(0, 4)
-            if (source.has("player_bottom_nav_v2")) prefs[PLAYER_BOTTOM_NAV_KEY] = source.getBoolean("player_bottom_nav_v2")
-            if (source.has("playback_delay")) prefs[PLAYBACK_DELAY_KEY] = source.getInt("playback_delay").coerceIn(0, 600)
-            if (source.has("crossfade_enabled")) prefs[CROSSFADE_ENABLED_KEY] = source.getBoolean("crossfade_enabled")
-            if (source.has("crossfade_duration")) prefs[CROSSFADE_DURATION_KEY] = source.getInt("crossfade_duration").coerceIn(1, 20)
-            if (source.has("auto_search_artist_data")) prefs[AUTO_SEARCH_ARTIST_DATA_KEY] = source.getBoolean("auto_search_artist_data")
-            if (source.has("auto_search_wifi_only")) prefs[AUTO_SEARCH_WIFI_ONLY_KEY] = source.getBoolean("auto_search_wifi_only")
-            if (source.has("auto_download_lyrics")) prefs[AUTO_DOWNLOAD_LYRICS_KEY] = source.getBoolean("auto_download_lyrics")
-            if (source.has("auto_download_lyrics_wifi_only")) prefs[AUTO_DOWNLOAD_LYRICS_WIFI_ONLY_KEY] = source.getBoolean("auto_download_lyrics_wifi_only")
-        }
+        plan.updates.size to plan.unmatchedCount
     }
 
     suspend fun resetTransitionAndMetadataPreferences() {
@@ -1497,136 +1243,17 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    fun updateBand(bandIndex: Int, gainDb: Float) {
-        audioEngine.setBandGain(bandIndex, gainDb)
-        when (bandIndex) {
-            0 -> _eqBand60Hz.value = gainDb
-            1 -> _eqBand230Hz.value = gainDb
-            2 -> _eqBand910Hz.value = gainDb
-            3 -> _eqBand4kHz.value = gainDb
-            4 -> _eqBand14kHz.value = gainDb
-        }
-        _currentPresetName.value = "Custom"
-    }
-
-    fun updateBassBoost(boost: Float) {
-        audioEngine.setBassBoost(boost)
-        _eqBassBoost.value = boost
-        _currentPresetName.value = "Custom"
-    }
-
-    fun updateVirtualizer(virt: Float) {
-        audioEngine.setVirtualizer(virt)
-        _eqVirtualizer.value = virt
-        _currentPresetName.value = "Custom"
-    }
-
-    /**
-     * Toggles karaoke lead-vocal reduction (instrumental backing mode).
-     * Dips the vocal frequency bands while preserving bass and highs.
-     */
-    fun toggleVocalReduction() {
-        setVocalReduction(!_isVocalReductionActive.value)
-    }
-
-    fun setVocalReduction(enabled: Boolean) {
-        if (_isVocalReductionActive.value == enabled) return
-        _isVocalReductionActive.value = enabled
-        if (enabled) {
-            preVocalReductionGains = floatArrayOf(
-                _eqBand60Hz.value,
-                _eqBand230Hz.value,
-                _eqBand910Hz.value,
-                _eqBand4kHz.value,
-                _eqBand14kHz.value
-            )
-            // Attenuate mid frequencies (lead vocals) while maintaining rhythm and air
-            audioEngine.setBandGain(0, (_eqBand60Hz.value + 1.5f).coerceAtMost(12f))
-            audioEngine.setBandGain(1, (_eqBand230Hz.value - 3.0f).coerceAtLeast(-12f))
-            audioEngine.setBandGain(2, -12.0f) // Cut primary vocal formant band
-            audioEngine.setBandGain(3, -9.0f)  // Cut vocal presence band
-            audioEngine.setBandGain(4, _eqBand14kHz.value)
-        } else {
-            preVocalReductionGains?.let { gains ->
-                audioEngine.setBandGain(0, gains[0])
-                audioEngine.setBandGain(1, gains[1])
-                audioEngine.setBandGain(2, gains[2])
-                audioEngine.setBandGain(3, gains[3])
-                audioEngine.setBandGain(4, gains[4])
-            }
-        }
-    }
-
-    fun selectPreset(preset: EqualizerPresetEntity) {
-        _currentPresetName.value = preset.name
-        _eqBand60Hz.value = preset.band60Hz
-        _eqBand230Hz.value = preset.band230Hz
-        _eqBand910Hz.value = preset.band910Hz
-        _eqBand4kHz.value = preset.band4kHz
-        _eqBand14kHz.value = preset.band14kHz
-        _eqBassBoost.value = preset.bassBoost
-        _eqVirtualizer.value = preset.virtualizer
-
-        audioEngine.applyPreset(preset)
-    }
-
-    fun saveCustomPreset(name: String) {
-        viewModelScope.launch {
-            val preset = EqualizerPresetEntity(
-                name = name,
-                isCustom = true,
-                band60Hz = _eqBand60Hz.value,
-                band230Hz = _eqBand230Hz.value,
-                band910Hz = _eqBand910Hz.value,
-                band4kHz = _eqBand4kHz.value,
-                band14kHz = _eqBand14kHz.value,
-                bassBoost = _eqBassBoost.value,
-                virtualizer = _eqVirtualizer.value
-            )
-            repository.savePreset(preset)
-            _currentPresetName.value = name
-        }
-    }
-
-    fun deletePreset(preset: EqualizerPresetEntity) {
-        viewModelScope.launch {
-            repository.deletePreset(preset)
-            if (_currentPresetName.value == preset.name) {
-                _currentPresetName.value = "Flat"
-            }
-        }
-    }
-
-    fun createPlaylist(name: String, initialSongIds: List<String> = emptyList()) {
-        viewModelScope.launch {
-            val id = "playlist_" + System.currentTimeMillis()
-            val distinctIds = initialSongIds.distinct()
-            val initialJson = JSONArray(distinctIds).toString()
-            val playlist = PlaylistEntity(id = id, name = name, songIdsJson = initialJson)
-            repository.insertPlaylist(playlist)
-        }
-    }
-
-    fun deletePlaylist(playlistId: String) {
-        viewModelScope.launch {
-            repository.deletePlaylistById(playlistId)
-            if (_activePlaylist.value?.id == playlistId) {
-                _activePlaylist.value = null
-            }
-        }
-    }
-
-    fun renamePlaylist(playlistId: String, newName: String) {
-        viewModelScope.launch {
-            val playlist = database.songDao().getPlaylistById(playlistId) ?: return@launch
-            val updated = playlist.copy(name = newName.trim())
-            repository.insertPlaylist(updated)
-            if (_activePlaylist.value?.id == playlistId) {
-                _activePlaylist.value = updated
-            }
-        }
-    }
-
+    fun updateBand(bandIndex: Int, gainDb: Float) = playlistAndEq.updateBand(bandIndex, gainDb)
+    fun updateBassBoost(boost: Float) = playlistAndEq.updateBassBoost(boost)
+    fun updateVirtualizer(virt: Float) = playlistAndEq.updateVirtualizer(virt)
+    fun toggleVocalReduction() = playlistAndEq.toggleVocalReduction()
+    fun setVocalReduction(enabled: Boolean) = playlistAndEq.setVocalReduction(enabled)
+    fun selectPreset(preset: EqualizerPresetEntity) = playlistAndEq.selectPreset(preset)
+    fun saveCustomPreset(name: String) = playlistAndEq.saveCustomPreset(name)
+    fun deletePreset(preset: EqualizerPresetEntity) = playlistAndEq.deletePreset(preset)
+    fun createPlaylist(name: String, initialSongIds: List<String> = emptyList()) = playlistAndEq.createPlaylist(name, initialSongIds)
+    fun deletePlaylist(playlistId: String) = playlistAndEq.deletePlaylist(playlistId)
+    fun renamePlaylist(playlistId: String, newName: String) = playlistAndEq.renamePlaylist(playlistId, newName)
     fun importCustomPreset(
         name: String,
         b60: Float,
@@ -1636,62 +1263,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         b14k: Float,
         bass: Float,
         virt: Float
-    ) {
-        viewModelScope.launch {
-            repository.savePreset(
-                EqualizerPresetEntity(
-                    name = name,
-                    isCustom = true,
-                    band60Hz = b60.coerceIn(-15f, 15f),
-                    band230Hz = b230.coerceIn(-15f, 15f),
-                    band910Hz = b910.coerceIn(-15f, 15f),
-                    band4kHz = b4k.coerceIn(-15f, 15f),
-                    band14kHz = b14k.coerceIn(-15f, 15f),
-                    bassBoost = bass.coerceIn(0f, 100f),
-                    virtualizer = virt.coerceIn(0f, 100f)
-                )
-            )
-        }
-    }
-
-    fun addSongToPlaylist(songId: String, playlistId: String) {
-        viewModelScope.launch {
-            val playlist = database.songDao().getPlaylistById(playlistId) ?: return@launch
-            val ids = mutableListOf<String>()
-            try {
-                val array = JSONArray(playlist.songIdsJson)
-                for (i in 0 until array.length()) {
-                    ids.add(array.getString(i))
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error parsing playlist song IDs", e)
-            }
-            if (!ids.contains(songId)) {
-                ids.add(songId)
-                val updatedJson = JSONArray(ids).toString()
-                repository.insertPlaylist(playlist.copy(songIdsJson = updatedJson))
-            }
-        }
-    }
-
-    fun removeSongFromPlaylist(songId: String, playlistId: String) {
-        viewModelScope.launch {
-            val playlist = database.songDao().getPlaylistById(playlistId) ?: return@launch
-            val ids = mutableListOf<String>()
-            try {
-                val array = JSONArray(playlist.songIdsJson)
-                for (i in 0 until array.length()) {
-                    ids.add(array.getString(i))
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error parsing playlist song IDs", e)
-            }
-            if (ids.remove(songId)) {
-                val updatedJson = JSONArray(ids).toString()
-                repository.insertPlaylist(playlist.copy(songIdsJson = updatedJson))
-            }
-        }
-    }
+    ) = playlistAndEq.importCustomPreset(name, b60, b230, b910, b4k, b14k, bass, virt)
+    fun addSongToPlaylist(songId: String, playlistId: String) = playlistAndEq.addSongToPlaylist(songId, playlistId)
+    fun removeSongFromPlaylist(songId: String, playlistId: String) = playlistAndEq.removeSongFromPlaylist(songId, playlistId)
 
     fun updateSongRating(songId: String, rating: Int) {
         viewModelScope.launch {

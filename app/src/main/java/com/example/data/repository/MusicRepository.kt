@@ -118,8 +118,7 @@ class MusicRepository(
                         if (id.isNullOrBlank()) continue
                         val filePath = if (dataCol >= 0 && !cursor.isNull(dataCol)) cursor.getString(dataCol) else null
                         if (filePath.isNullOrBlank()) continue
-                        val normalizedPath = filePath.lowercase(java.util.Locale.ROOT)
-                        if (excludedDirs.any { dir -> normalizedPath.contains(dir) }) {
+                        if (isExcludedByFolder(filePath, excludedDirs)) {
                             continue
                         }
 
@@ -322,7 +321,9 @@ class MusicRepository(
                     if (existing.id.startsWith("preview_") || existing.filePath.startsWith("content://", ignoreCase = true)) continue
                     if (!localIdsInMediaStore.contains(existing.id)) {
                         val file = java.io.File(existing.filePath)
-                        if (!file.exists() || file.length() == 0L) {
+                        if (isRemovableVolumeUnavailable(existing.filePath)) {
+                            Log.d(TAG, "Retained local song because removable volume appears unmounted: ${existing.filePath}")
+                        } else if (!file.exists() || file.length() == 0L) {
                             songDao.deleteSongById(existing.id)
                             Log.d(TAG, "Deleted stale local song no longer in MediaStore/Disk or empty: ${existing.title} (${existing.id})")
                         } else {
@@ -531,5 +532,52 @@ class MusicRepository(
 
     suspend fun deleteArtistSummary(artistName: String) = withContext(Dispatchers.IO) {
         songDao.deleteArtistSummary(artistName)
+    }
+
+    internal companion object {
+        /**
+         * Matches excluded folder rules on path boundaries so excluding "ring" or "call"
+         * never hides "/Music/String Quartet/track.mp3" or "/Music/Recall/track.mp3".
+         */
+        internal fun isExcludedByFolder(filePath: String, excludedDirs: List<String>): Boolean {
+            if (excludedDirs.isEmpty()) return false
+            val normalizedPath = filePath.replace('\\', '/').lowercase(java.util.Locale.ROOT)
+            val parentDir = normalizedPath.substringBeforeLast('/', missingDelimiterValue = "")
+            val segments = parentDir.split('/').filter { it.isNotEmpty() }
+            return excludedDirs.any { rawRule ->
+                val rule = rawRule.replace('\\', '/').trim().lowercase(java.util.Locale.ROOT).trimEnd('/')
+                if (rule.isEmpty()) return@any false
+                when {
+                    rule.startsWith("/") -> parentDir == rule || parentDir.startsWith("$rule/")
+                    rule.contains('/') -> parentDir == rule ||
+                        parentDir.startsWith("$rule/") ||
+                        parentDir.endsWith("/$rule") ||
+                        parentDir.contains("/$rule/")
+                    else -> segments.any { it == rule }
+                }
+            }
+        }
+
+        /**
+         * Returns true when [filePath] resides under a removable/secondary storage root
+         * (e.g. /storage/XXXX-XXXX/...) whose volume root directory is currently unmounted.
+         * Never treats primary emulated storage (/storage/emulated/0) as unmounted.
+         */
+        internal fun isRemovableVolumeUnavailable(
+            filePath: String,
+            volumeExists: (String) -> Boolean = { File(it).exists() }
+        ): Boolean {
+            val normalized = filePath.replace('\\', '/')
+            if (!normalized.startsWith("/storage/")) return false
+            val parts = normalized.split('/').filter { it.isNotEmpty() }
+            // Expect ["storage", "<volume>", ...]
+            if (parts.size < 3) return false
+            val volume = parts[1]
+            if (volume.equals("emulated", ignoreCase = true) || volume.equals("self", ignoreCase = true)) {
+                return false
+            }
+            val volumeRoot = "/storage/$volume"
+            return !volumeExists(volumeRoot)
+        }
     }
 }

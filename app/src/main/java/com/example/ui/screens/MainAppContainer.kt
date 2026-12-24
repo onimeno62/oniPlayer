@@ -294,7 +294,14 @@ private fun MainTabContent(
                     viewModel = viewModel,
                     onDashboardResumeVisibleChange = onDashboardResumeVisibleChange
                 )
-                1 -> PlayerScreen(viewModel = viewModel)
+                1 -> {
+                    val layoutStyle by viewModel.playerLayoutStyle.collectAsStateWithLifecycle()
+                    if (layoutStyle == 1) {
+                        com.example.ui.player.CanvasPlayerHost(viewModel = viewModel)
+                    } else {
+                        PlayerScreen(viewModel = viewModel)
+                    }
+                }
                 2 -> SearchScreen(viewModel = viewModel)
                 3 -> SettingsScreen(viewModel = viewModel)
             }

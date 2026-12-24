@@ -21,6 +21,19 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import com.example.playback.RepeatMode
+import com.example.ui.theme.OniSkin
+import kotlin.math.PI
+import kotlin.math.sin
 import coil.compose.AsyncImage
 
 enum class LyricLineMode { UNDERNEATH, OVER_BOTTOM, HIDDEN }
@@ -38,6 +51,9 @@ fun CanvasPlayerScreen(
     artwork: String = "",
     quality: String = "Hi-Res 320",
     isPlaying: Boolean = false,
+    isFavorite: Boolean = false,
+    shuffleEnabled: Boolean = false,
+    repeatMode: RepeatMode = RepeatMode.ALL,
     currentPosition: Long = 102000,
     duration: Long = 210000,
     currentLyric: String = "I keep falling again...",
@@ -50,16 +66,20 @@ fun CanvasPlayerScreen(
     onPlayPauseClick: () -> Unit = {},
     onNextClick: () -> Unit = {},
     onPreviousClick: () -> Unit = {},
+    onShuffleClick: () -> Unit = {},
+    onRepeatClick: () -> Unit = {},
+    onSeekTo: (Long) -> Unit = {},
     onMenuClick: () -> Unit = {},
     onFavoriteClick: () -> Unit = {},
     onDismiss: () -> Unit = {}
 ) {
+    val colors = OniSkin.colors
     var dragOffset by remember { mutableStateOf(0f) }
-    
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(colors.background)
     ) {
         // Full-screen artwork with swipe-to-skip gesture
         AsyncImage(
@@ -67,7 +87,7 @@ fun CanvasPlayerScreen(
             contentDescription = title,
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
+                .pointerInput(onNextClick, onPreviousClick) {
                     detectHorizontalDragGestures { _, dragAmount ->
                         dragOffset += dragAmount
                         if (dragOffset > 100) { onNextClick(); dragOffset = 0f }
@@ -83,7 +103,7 @@ fun CanvasPlayerScreen(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.4f))
+                        colors = listOf(Color.Transparent, colors.background.copy(alpha = 0.55f))
                     )
                 )
         )
@@ -93,11 +113,13 @@ fun CanvasPlayerScreen(
             onClick = onDismiss,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(12.dp)
+                .padding(OniSkin.spacing.sm)
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                 .clip(RoundedCornerShape(50))
-                .background(Color.Black.copy(alpha = 0.3f))
+                .background(colors.surface.copy(alpha = 0.55f))
+                .testTag("canvas_collapse_button")
         ) {
-            Icon(Icons.Default.KeyboardArrowDown, "Collapse", tint = Color.White, modifier = Modifier.size(24.dp))
+            Icon(Icons.Default.KeyboardArrowDown, "Collapse", tint = colors.textPrimary, modifier = Modifier.size(24.dp))
         }
 
         // Menu button
@@ -105,11 +127,13 @@ fun CanvasPlayerScreen(
             onClick = onMenuClick,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(12.dp)
+                .padding(OniSkin.spacing.sm)
+                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                 .clip(RoundedCornerShape(50))
-                .background(Color.Black.copy(alpha = 0.3f))
+                .background(colors.surface.copy(alpha = 0.55f))
+                .testTag("canvas_top_menu_button")
         ) {
-            Icon(Icons.Default.Tune, "Menu", tint = Color.White, modifier = Modifier.size(24.dp))
+            Icon(Icons.Default.Tune, "Menu", tint = colors.textPrimary, modifier = Modifier.size(24.dp))
         }
 
         // Glass panel with controls - positioned at bottom
@@ -118,10 +142,10 @@ fun CanvasPlayerScreen(
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .background(
-                    color = Color.Black.copy(alpha = 0.55f),
+                    color = colors.surface.copy(alpha = 0.78f),
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
                 )
-                .padding(16.dp)
+                .padding(OniSkin.spacing.md)
         ) {
             // Track info with serif title font
             Text(
@@ -129,14 +153,14 @@ fun CanvasPlayerScreen(
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Serif,
-                color = Color.White,
+                color = colors.textPrimary,
                 modifier = Modifier.fillMaxWidth()
             )
-            
+
             Text(
                 text = artist,
                 fontSize = 16.sp,
-                color = Color.LightGray,
+                color = colors.textSecondary,
                 modifier = Modifier.padding(top = 4.dp)
             )
 
@@ -144,10 +168,10 @@ fun CanvasPlayerScreen(
             Box(
                 modifier = Modifier
                     .padding(top = 8.dp)
-                    .background(Color.White.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
+                    .background(colors.primaryContainer.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-                Text(quality, fontSize = 12.sp, color = Color.LightGray)
+                Text(quality, fontSize = 12.sp, color = colors.onPrimaryContainer)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -157,27 +181,31 @@ fun CanvasPlayerScreen(
                 Text(
                     text = currentLyric,
                     fontSize = 14.sp,
-                    color = Color.White.copy(alpha = 0.9f),
+                    color = colors.textPrimary.copy(alpha = 0.9f),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 12.dp)
                 )
             }
 
-            // Progress bar - currently simple slider (SIMPLE style)
-            // TODO: Add support for WAVY, DOT_LINE, AUDIO_SPECTRUM variants
-            if (seekBarStyle == SeekBarStyle.SIMPLE) {
-                Slider(
-                    value = currentPosition.toFloat() / duration.toFloat().coerceAtLeast(1f),
-                    onValueChange = {},
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                    )
-                )
-            }
+            // Interactive progress bar supporting all configured SeekBarStyle variants
+            val safeDuration = duration.coerceAtLeast(1L)
+            val progress = (currentPosition.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+            CanvasSeekBar(
+                progress = progress,
+                style = seekBarStyle,
+                isPlaying = isPlaying,
+                beatEnergy = beatEnergy,
+                activeColor = colors.primary,
+                inactiveColor = colors.textSecondary.copy(alpha = 0.35f),
+                thumbColor = colors.textPrimary,
+                onSeekFraction = { fraction ->
+                    onSeekTo((fraction.coerceIn(0f, 1f) * safeDuration).toLong())
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("canvas_seekbar")
+            )
 
             // Time labels
             Row(
@@ -186,8 +214,8 @@ fun CanvasPlayerScreen(
                     .padding(top = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("${currentPosition / 60000}:${(currentPosition % 60000) / 1000}", fontSize = 12.sp, color = Color.LightGray)
-                Text("${duration / 60000}:${(duration % 60000) / 1000}", fontSize = 12.sp, color = Color.LightGray)
+                Text(formatCanvasTime(currentPosition), fontSize = 12.sp, color = colors.textSecondary)
+                Text(formatCanvasTime(duration), fontSize = 12.sp, color = colors.textSecondary)
             }
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -198,35 +226,78 @@ fun CanvasPlayerScreen(
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { /*shuffle*/ }) {
-                    Icon(Icons.Default.Shuffle, "Shuffle", tint = Color.White)
+                IconButton(
+                    onClick = onShuffleClick,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("canvas_shuffle_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Shuffle,
+                        contentDescription = if (shuffleEnabled) "Shuffle on" else "Shuffle off",
+                        tint = if (shuffleEnabled) colors.primary else colors.textSecondary
+                    )
                 }
-                
-                IconButton(onClick = onPreviousClick) {
-                    Icon(Icons.Default.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(32.dp))
+
+                IconButton(
+                    onClick = onPreviousClick,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("canvas_previous_button")
+                ) {
+                    Icon(Icons.Default.SkipPrevious, "Previous", tint = colors.textPrimary, modifier = Modifier.size(32.dp))
                 }
-                
+
                 // Play/Pause - large center button
                 Button(
                     onClick = onPlayPauseClick,
-                    modifier = Modifier.size(56.dp),
+                    modifier = Modifier
+                        .size(56.dp)
+                        .testTag("canvas_play_pause_button"),
                     shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary
+                    )
                 ) {
                     Icon(
                         if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        "Play/Pause",
-                        tint = Color.Black,
+                        if (isPlaying) "Pause" else "Play",
+                        tint = colors.onPrimary,
                         modifier = Modifier.size(28.dp)
                     )
                 }
-                
-                IconButton(onClick = onNextClick) {
-                    Icon(Icons.Default.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(32.dp))
+
+                IconButton(
+                    onClick = onNextClick,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("canvas_next_button")
+                ) {
+                    Icon(Icons.Default.SkipNext, "Next", tint = colors.textPrimary, modifier = Modifier.size(32.dp))
                 }
-                
-                IconButton(onClick = { /*repeat*/ }) {
-                    Icon(Icons.Default.Repeat, "Repeat", tint = Color.White)
+
+                val repeatIcon = when (repeatMode) {
+                    RepeatMode.ONE -> Icons.Default.RepeatOne
+                    RepeatMode.ALL, RepeatMode.OFF, RepeatMode.SINGLE -> Icons.Default.Repeat
+                }
+                val repeatTint = when (repeatMode) {
+                    RepeatMode.ALL, RepeatMode.ONE -> colors.primary
+                    RepeatMode.OFF, RepeatMode.SINGLE -> colors.textSecondary
+                }
+                val repeatDesc = when (repeatMode) {
+                    RepeatMode.ALL -> "Repeat all"
+                    RepeatMode.ONE -> "Repeat one"
+                    RepeatMode.SINGLE -> "Play single"
+                    RepeatMode.OFF -> "Repeat off"
+                }
+                IconButton(
+                    onClick = onRepeatClick,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("canvas_repeat_button")
+                ) {
+                    Icon(repeatIcon, repeatDesc, tint = repeatTint)
                 }
             }
 
@@ -237,12 +308,211 @@ fun CanvasPlayerScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(onClick = onFavoriteClick) {
-                    Icon(Icons.Default.FavoriteBorder, "Favorite", tint = Color.White)
+                IconButton(
+                    onClick = onFavoriteClick,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("canvas_favorite_button")
+                ) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        contentDescription = if (isFavorite) "Remove favorite" else "Add favorite",
+                        tint = if (isFavorite) colors.primary else colors.textPrimary
+                    )
                 }
-                IconButton(onClick = onMenuClick) {
-                    Icon(Icons.Default.MoreVert, "More", tint = Color.White)
+                IconButton(
+                    onClick = onMenuClick,
+                    modifier = Modifier
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .testTag("canvas_more_button")
+                ) {
+                    Icon(Icons.Default.MoreVert, "More", tint = colors.textPrimary)
                 }
+            }
+        }
+    }
+}
+
+private fun formatCanvasTime(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return "%d:%02d".format(java.util.Locale.US, mins, secs)
+}
+
+@Composable
+private fun CanvasSeekBar(
+    progress: Float,
+    style: SeekBarStyle,
+    isPlaying: Boolean,
+    beatEnergy: Float,
+    activeColor: Color,
+    inactiveColor: Color,
+    thumbColor: Color,
+    onSeekFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val clamped = progress.coerceIn(0f, 1f)
+    val seekPointerModifier = modifier
+        .pointerInput(onSeekFraction) {
+            detectTapGestures { offset ->
+                if (size.width > 0) onSeekFraction((offset.x / size.width).coerceIn(0f, 1f))
+            }
+        }
+        .pointerInput(onSeekFraction) {
+            detectHorizontalDragGestures { change, _ ->
+                if (size.width > 0) {
+                    change.consume()
+                    onSeekFraction((change.position.x / size.width).coerceIn(0f, 1f))
+                }
+            }
+        }
+
+    when (style) {
+        SeekBarStyle.SIMPLE -> {
+            Slider(
+                value = clamped,
+                onValueChange = onSeekFraction,
+                modifier = modifier,
+                colors = SliderDefaults.colors(
+                    thumbColor = thumbColor,
+                    activeTrackColor = activeColor,
+                    inactiveTrackColor = inactiveColor
+                )
+            )
+        }
+        SeekBarStyle.WAVY -> {
+            val phase by rememberInfiniteTransition(label = "canvas_wave").animateFloat(
+                initialValue = 0f,
+                targetValue = (2f * PI).toFloat(),
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 1600, easing = LinearEasing),
+                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+                ),
+                label = "canvas_wave_phase"
+            )
+            val activePhase = if (isPlaying) phase else 0f
+            val ampFactor = if (isPlaying) (0.6f + beatEnergy.coerceIn(0f, 1f) * 0.4f) else 0.3f
+            Canvas(modifier = seekPointerModifier.height(28.dp)) {
+                val centerY = size.height / 2f
+                val activeEndX = size.width * clamped
+                val strokeWidth = 3.dp.toPx()
+                val amp = 5.dp.toPx() * ampFactor
+                val wavelength = 24.dp.toPx()
+
+                drawLine(
+                    color = inactiveColor,
+                    start = Offset(activeEndX, centerY),
+                    end = Offset(size.width, centerY),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round
+                )
+
+                if (activeEndX > 0f) {
+                    val path = Path()
+                    val step = 2.dp.toPx()
+                    var x = 0f
+                    path.moveTo(0f, centerY + sin(activePhase) * amp)
+                    while (x <= activeEndX) {
+                        val y = centerY + sin((x / wavelength) * 2f * PI.toFloat() + activePhase) * amp
+                        path.lineTo(x, y)
+                        x += step
+                    }
+                    drawPath(
+                        path = path,
+                        color = activeColor,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                    )
+                }
+
+                drawCircle(
+                    color = thumbColor,
+                    radius = 5.dp.toPx(),
+                    center = Offset(activeEndX, centerY)
+                )
+            }
+        }
+        SeekBarStyle.DOT_LINE -> {
+            Canvas(modifier = seekPointerModifier.height(28.dp)) {
+                val centerY = size.height / 2f
+                val dotCount = 32
+                val activeEndX = size.width * clamped
+                val radius = 2.2.dp.toPx()
+                for (i in 0 until dotCount) {
+                    val fraction = i.toFloat() / (dotCount - 1).coerceAtLeast(1)
+                    val x = size.width * fraction
+                    val isActive = x <= activeEndX
+                    drawCircle(
+                        color = if (isActive) activeColor else inactiveColor,
+                        radius = if (isActive) radius * 1.15f else radius,
+                        center = Offset(x, centerY)
+                    )
+                }
+                drawCircle(
+                    color = thumbColor,
+                    radius = 5.5.dp.toPx(),
+                    center = Offset(activeEndX, centerY)
+                )
+            }
+        }
+        SeekBarStyle.AUDIO_SPECTRUM -> {
+            Canvas(modifier = seekPointerModifier.height(32.dp)) {
+                val barCount = 36
+                val gap = 2.dp.toPx()
+                val totalGap = gap * (barCount - 1)
+                val barWidth = ((size.width - totalGap) / barCount).coerceAtLeast(1f)
+                val maxBarHeight = size.height * 0.9f
+                val energy = if (isPlaying) beatEnergy.coerceIn(0.25f, 1f) else 0.25f
+                val activeEndX = size.width * clamped
+                for (i in 0 until barCount) {
+                    val x = i * (barWidth + gap)
+                    val envelope = 0.35f + 0.65f * kotlin.math.abs(sin(i * 0.65f + clamped * 6f))
+                    val h = (maxBarHeight * envelope * energy).coerceAtLeast(4.dp.toPx())
+                    val top = (size.height - h) / 2f
+                    drawRoundRect(
+                        color = if (x + barWidth / 2f <= activeEndX) activeColor else inactiveColor,
+                        topLeft = Offset(x, top),
+                        size = Size(barWidth, h),
+                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                    )
+                }
+            }
+        }
+        SeekBarStyle.GLOW_RAIL -> {
+            Canvas(modifier = seekPointerModifier.height(28.dp)) {
+                val centerY = size.height / 2f
+                val activeEndX = size.width * clamped
+                val railHeight = 4.dp.toPx()
+                drawRoundRect(
+                    color = inactiveColor,
+                    topLeft = Offset(0f, centerY - railHeight / 2f),
+                    size = Size(size.width, railHeight),
+                    cornerRadius = CornerRadius(railHeight / 2f, railHeight / 2f)
+                )
+                if (activeEndX > 0f) {
+                    drawRoundRect(
+                        color = activeColor.copy(alpha = 0.32f),
+                        topLeft = Offset(0f, centerY - railHeight * 1.5f),
+                        size = Size(activeEndX, railHeight * 3f),
+                        cornerRadius = CornerRadius(railHeight * 1.5f, railHeight * 1.5f)
+                    )
+                    drawRoundRect(
+                        color = activeColor,
+                        topLeft = Offset(0f, centerY - railHeight / 2f),
+                        size = Size(activeEndX, railHeight),
+                        cornerRadius = CornerRadius(railHeight / 2f, railHeight / 2f)
+                    )
+                }
+                drawCircle(
+                    color = activeColor.copy(alpha = 0.35f),
+                    radius = 9.dp.toPx(),
+                    center = Offset(activeEndX, centerY)
+                )
+                drawCircle(
+                    color = thumbColor,
+                    radius = 5.dp.toPx(),
+                    center = Offset(activeEndX, centerY)
+                )
             }
         }
     }

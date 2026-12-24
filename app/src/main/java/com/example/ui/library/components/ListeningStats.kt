@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -33,14 +32,21 @@ import com.example.ui.theme.OniSkin
 data class ListeningStatsUi(
     val totalListening: String,
     val topArtist: String?,
-    val tracksThisWeek: Int
+    val tracksThisWeek: Int,
+    val topAlbum: String? = null,
+    val topGenre: String? = null,
+    val totalPlays: Int = 0,
+    val uniqueTracksPlayed: Int = 0,
+    val mostPlayedTrack: String? = null,
+    val currentStreakDays: Int = 0
 )
 
-private const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
+private const val DAY_MS = 24L * 60 * 60 * 1000
+private const val WEEK_MS = 7L * DAY_MS
 
 /**
- * Derives lightweight listening stats from data we already store (playCount, duration,
- * lastPlayedTimestamp). Total time is an estimate: play count x track length.
+ * Derives rich local listening stats from data we already store (playCount, duration,
+ * lastPlayedTimestamp, album, genre). Total time is an estimate: play count x track length.
  * Returns null when nothing has been played yet so the section can hide itself.
  */
 fun computeListeningStats(songs: List<SongEntity>, now: Long = System.currentTimeMillis()): ListeningStatsUi? {
@@ -53,8 +59,47 @@ fun computeListeningStats(songs: List<SongEntity>, now: Long = System.currentTim
         .groupBy { it.displayArtist.ifBlank { "Unknown Artist" } }
         .maxByOrNull { (_, list) -> list.sumOf { it.playCount } }
         ?.key
+    val topAlbum = played
+        .mapNotNull { song -> song.displayAlbum.takeIf { it.isNotBlank() && !it.equals("Unknown Album", true) }?.let { it to song.playCount } }
+        .groupBy({ it.first }, { it.second })
+        .maxByOrNull { (_, counts) -> counts.sum() }
+        ?.key
+    val topGenre = played
+        .mapNotNull { song -> song.displayGenre.takeIf { it.isNotBlank() && !it.equals("Unknown", true) }?.let { it to song.playCount } }
+        .groupBy({ it.first }, { it.second })
+        .maxByOrNull { (_, counts) -> counts.sum() }
+        ?.key
+    val mostPlayedTrack = played.maxByOrNull { it.playCount }?.let { "${it.displayTitle} (${it.playCount})" }
+    val totalPlays = played.sumOf { it.playCount }
     val week = songs.count { it.lastPlayedTimestamp > 0 && now - it.lastPlayedTimestamp <= WEEK_MS }
-    return ListeningStatsUi(total, topArtist, week)
+    val streakDays = computeStreakDays(songs, now)
+    return ListeningStatsUi(
+        totalListening = total,
+        topArtist = topArtist,
+        tracksThisWeek = week,
+        topAlbum = topAlbum,
+        topGenre = topGenre,
+        totalPlays = totalPlays,
+        uniqueTracksPlayed = played.size,
+        mostPlayedTrack = mostPlayedTrack,
+        currentStreakDays = streakDays
+    )
+}
+
+internal fun computeStreakDays(songs: List<SongEntity>, now: Long): Int {
+    val activeDayIndices = songs
+        .mapNotNull { it.lastPlayedTimestamp.takeIf { ts -> ts > 0L && ts <= now } }
+        .map { (it / DAY_MS) }
+        .toSet()
+    if (activeDayIndices.isEmpty()) return 0
+    val today = now / DAY_MS
+    var cursor = if (today in activeDayIndices) today else if ((today - 1) in activeDayIndices) today - 1 else return 0
+    var streak = 0
+    while (cursor in activeDayIndices) {
+        streak++
+        cursor--
+    }
+    return streak
 }
 
 @Composable

@@ -81,7 +81,7 @@ import kotlin.math.absoluteValue
  * dynamic seekbar styles, and audio/artwork effects.
  * Consumes [PlayerUiState] from [MusicPlayerViewModel] via [collectAsStateWithLifecycle].
  */
-private fun SongEntity.audioQualityLabel(): String {
+internal fun SongEntity.audioQualityLabel(): String {
     val normalizedFormat = format.trim().uppercase().ifBlank {
         filePath.substringAfterLast('.', "").uppercase()
     }
@@ -115,6 +115,7 @@ fun PlayerScreen(
     val audioVisualizerMode by viewModel.playerAudioVisualizer.collectAsStateWithLifecycle()
     val audioSessionId by viewModel.audioSessionId.collectAsStateWithLifecycle()
     val allBookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val sleepTimerResumePoint by viewModel.sleepTimerResumePoint.collectAsStateWithLifecycle()
     val savedQueues by viewModel.savedQueues.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val visualizerPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -239,6 +240,11 @@ fun PlayerScreen(
         audioSessionId = audioSessionId,
         nowPlayingEffect = nowPlayingEffect,
         beatEnergy = beatEnergy,
+        bookmarks = currentSongBookmarks,
+        sleepTimerResumePoint = sleepTimerResumePoint,
+        onOpenBookmarks = if (song != null) { { showBookmarksDialog = true } } else null,
+        onResumeFromSleepTimer = { viewModel.resumeFromSleepTimer() },
+        onDismissSleepTimerResume = { viewModel.dismissSleepTimerResume() },
         modifier = modifier
     )
 
@@ -456,7 +462,12 @@ fun PlayerContent(
     onToggleAbLoop: () -> Unit = {},
     onClearAbLoop: () -> Unit = {},
     doubleTapSeekSeconds: Int = 10,
-    swipeUpQueueEnabled: Boolean = true
+    swipeUpQueueEnabled: Boolean = true,
+    bookmarks: List<com.example.data.preferences.PlaybackBookmark> = emptyList(),
+    sleepTimerResumePoint: MusicPlayerViewModel.SleepTimerResumePoint? = null,
+    onOpenBookmarks: (() -> Unit)? = null,
+    onResumeFromSleepTimer: () -> Unit = {},
+    onDismissSleepTimerResume: () -> Unit = {}
 ) {
     val song = uiState.currentSong
     val reduceMotion = LocalReduceMotion.current
@@ -756,7 +767,12 @@ fun PlayerContent(
                                     onSelectShuffleType = onSelectShuffleType,
                                     onSelectRepeatMode = onSelectRepeatMode,
                                     onToggleAbLoop = onToggleAbLoop,
-                                    onClearAbLoop = onClearAbLoop
+                                    onClearAbLoop = onClearAbLoop,
+                                    bookmarks = bookmarks,
+                                    sleepTimerResumePoint = sleepTimerResumePoint,
+                                    onOpenBookmarks = onOpenBookmarks,
+                                    onResumeFromSleepTimer = onResumeFromSleepTimer,
+                                    onDismissSleepTimerResume = onDismissSleepTimerResume
                                 )
                             }
                         }
@@ -949,7 +965,12 @@ fun PlayerContent(
                                     onSelectShuffleType = onSelectShuffleType,
                                     onSelectRepeatMode = onSelectRepeatMode,
                                     onToggleAbLoop = onToggleAbLoop,
-                                    onClearAbLoop = onClearAbLoop
+                                    onClearAbLoop = onClearAbLoop,
+                                    bookmarks = bookmarks,
+                                    sleepTimerResumePoint = sleepTimerResumePoint,
+                                    onOpenBookmarks = onOpenBookmarks,
+                                    onResumeFromSleepTimer = onResumeFromSleepTimer,
+                                    onDismissSleepTimerResume = onDismissSleepTimerResume
                                 )
                             }
                         }
@@ -1041,7 +1062,19 @@ fun PlayerContent(
                                     isPlaying = uiState.isPlaying,
                                     loopStartMs = uiState.loopStartMs,
                                     loopEndMs = uiState.loopEndMs,
-                                    loopEnabled = uiState.loopEnabled
+                                    loopEnabled = uiState.loopEnabled,
+                                    bookmarkPositionsMs = bookmarks.map { it.positionMs }
+                                )
+
+                                com.example.ui.player.components.PlayerBookmarksQuickBar(
+                                    positionMs = uiState.position,
+                                    durationMs = uiState.duration,
+                                    bookmarks = bookmarks,
+                                    sleepTimerResumePoint = sleepTimerResumePoint,
+                                    onSeek = onSeek,
+                                    onOpenBookmarks = onOpenBookmarks,
+                                    onResumeFromSleepTimer = onResumeFromSleepTimer,
+                                    onDismissSleepTimerResume = onDismissSleepTimerResume
                                 )
 
                                 PlayerPlaybackControls(
@@ -1108,7 +1141,12 @@ private fun PlayerControllerCard(
     onSelectShuffleType: (ShuffleType?) -> Unit,
     onSelectRepeatMode: (RepeatMode) -> Unit,
     onToggleAbLoop: () -> Unit = {},
-    onClearAbLoop: () -> Unit = {}
+    onClearAbLoop: () -> Unit = {},
+    bookmarks: List<com.example.data.preferences.PlaybackBookmark> = emptyList(),
+    sleepTimerResumePoint: MusicPlayerViewModel.SleepTimerResumePoint? = null,
+    onOpenBookmarks: (() -> Unit)? = null,
+    onResumeFromSleepTimer: () -> Unit = {},
+    onDismissSleepTimerResume: () -> Unit = {}
 ) {
     val glassEnabled = LocalGlassEffectEnabled.current
     val surfaceStyle = if (glassEnabled) OniSkin.surfaces.frosted else OniSkin.surfaces.soft
@@ -1200,7 +1238,19 @@ private fun PlayerControllerCard(
                 isPlaying = uiState.isPlaying,
                 loopStartMs = uiState.loopStartMs,
                 loopEndMs = uiState.loopEndMs,
-                loopEnabled = uiState.loopEnabled
+                loopEnabled = uiState.loopEnabled,
+                bookmarkPositionsMs = bookmarks.map { it.positionMs }
+            )
+
+            com.example.ui.player.components.PlayerBookmarksQuickBar(
+                positionMs = uiState.position,
+                durationMs = uiState.duration,
+                bookmarks = bookmarks,
+                sleepTimerResumePoint = sleepTimerResumePoint,
+                onSeek = onSeek,
+                onOpenBookmarks = onOpenBookmarks,
+                onResumeFromSleepTimer = onResumeFromSleepTimer,
+                onDismissSleepTimerResume = onDismissSleepTimerResume
             )
 
             Spacer(modifier = Modifier.height(8.dp))

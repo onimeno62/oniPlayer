@@ -138,21 +138,18 @@ class PlaybackController(private val service: MediaSessionService) {
     private val persistenceRevision = AtomicLong(0L)
     val isReleased: Boolean get() = _isReleased.get()
     val isRestoreComplete: Boolean get() = restorationFinished.get()
-    private val playbackDelayController = PlaybackDelayController(
+    private val playbackDelayController: PlaybackDelayController = PlaybackDelayController(
         scope = scope,
         onDelayFinished = {
             if (isReleased) return@PlaybackDelayController
             delayedAdvancePending = false
-            crossfadeAtBoundary = false
-            crossfadeGain = 1f
-            applyMasterVolume()
+            transitions.resetCrossfade()
             player.play()
         }
     )
 
     private val stereoBalanceProcessor = StereoBalanceAudioProcessor()
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    private var lastOutputRoute: AudioOutputRoute? = null
+    private val audioRouting = PlaybackAudioRouting(context.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
 
     private val renderersFactory = object : DefaultRenderersFactory(context) {
         override fun buildAudioSink(
@@ -246,19 +243,22 @@ class PlaybackController(private val service: MediaSessionService) {
     private var publishSuppressed = false
 
     private var playerSettings = PlayerSettings()
-    private var crossfadeEnabled = false
-    private var crossfadeDurationMs = 0L
-    private var crossfadeJob: Job? = null
-    private var crossfadeWatcherJob: Job? = null
-    private var crossfadeAtBoundary = false
-    private var crossfadeGain = 1f
     private var sleepFadeMultiplier = 1f
-    private var abLoopState = AbLoopState()
-    private var abLoopWatcherJob: Job? = null
     private var delayedAdvancePending = false
     private var appliedAudioFocus: Boolean? = null
-    private var loudnessEnhancer: LoudnessEnhancer? = null
-    private var loudnessSessionId = C.AUDIO_SESSION_ID_UNSET
+    private val transitions: PlaybackTransitionCoordinator = PlaybackTransitionCoordinator(
+        scope = scope,
+        isReleased = { isReleased },
+        isPlaying = { player.isPlaying },
+        currentPositionMs = { player.currentPosition },
+        durationMs = { player.duration },
+        hasNextMediaItem = { player.hasNextMediaItem() },
+        seekTo = { player.seekTo(it) },
+        isGaplessEnabled = { playerSettings.gaplessEnabled },
+        hasDelay = { playbackDelayController.hasDelay },
+        crossfadeCurveId = { playerSettings.crossfadeCurve },
+        onVolumeChanged = { applyMasterVolume() }
+    )
     private val musicAudioAttributes = AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -288,14 +288,11 @@ class PlaybackController(private val service: MediaSessionService) {
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (isReleased) return
-            if (!isPlaying && !crossfadeAtBoundary) {
-                crossfadeGain = 1f
-                applyMasterVolume()
-                crossfadeJob?.cancel()
-                crossfadeJob = null
+            if (!isPlaying && !transitions.crossfadeAtBoundary) {
+                transitions.resetCrossfade()
             }
-            syncCrossfadeWatcher()
-            syncAbLoopWatcher()
+            transitions.syncCrossfadeWatcher()
+            transitions.syncAbLoopWatcher()
             publish()
             savePlaybackState()
         }
@@ -308,38 +305,26 @@ class PlaybackController(private val service: MediaSessionService) {
         override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
             if (isReleased) return
             // Clear per-track A-B loop when changing tracks.
-            if (abLoopState.startMs != null || abLoopState.endMs != null) {
-                abLoopState = AbLoopState()
-                syncAbLoopWatcher()
+            if (transitions.abLoopState.startMs != null || transitions.abLoopState.endMs != null) {
+                transitions.setAbLoop(null, null, false)
             }
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && playbackDelayController.hasDelay) {
                 delayedAdvancePending = true
-                crossfadeAtBoundary = true
-                crossfadeJob?.cancel()
-                crossfadeJob = null
-                crossfadeGain = 1f
-                applyMasterVolume()
+                transitions.resetCrossfade()
+                transitions.crossfadeAtBoundary = true
                 player.pause()
                 playbackDelayController.startDelay()
             } else if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO && !delayedAdvancePending) {
                 cancelDelay(publishState = false)
-                crossfadeAtBoundary = false
-                crossfadeJob?.cancel()
-                crossfadeGain = 1f
-                applyMasterVolume()
+                transitions.resetCrossfade()
             } else if (delayedAdvancePending) {
-                crossfadeAtBoundary = true
-                crossfadeGain = 1f
-                applyMasterVolume()
-            } else if (crossfadeEnabled && crossfadeDurationMs > 0L && playerSettings.gaplessEnabled) {
-                crossfadeAtBoundary = true
-                crossfadeGain = 0f
-                applyMasterVolume()
-                startFadeIn()
+                transitions.resetCrossfade()
+                transitions.crossfadeAtBoundary = true
+            } else if (transitions.crossfadeEnabled && transitions.crossfadeDurationMs > 0L && playerSettings.gaplessEnabled) {
+                transitions.crossfadeAtBoundary = true
+                transitions.startFadeIn()
             } else {
-                crossfadeAtBoundary = false
-                crossfadeGain = 1f
-                applyMasterVolume()
+                transitions.resetCrossfade()
             }
             publish()
             if (item != null && player.playWhenReady && reason != Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
@@ -386,7 +371,7 @@ class PlaybackController(private val service: MediaSessionService) {
     init {
         Log.d(DIAG_TAG, "[B] PlaybackController created instance=${System.identityHashCode(this)}")
         player.addListener(playerListener)
-        runCatching { audioManager.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper())) }
+        audioRouting.registerAudioDeviceCallback(audioDeviceCallback, Handler(Looper.getMainLooper()))
         scope.launch {
             PlayerSettingsStore.settings(context).collect { settings ->
                 if (!isReleased) applyPlayerSettings(settings)
@@ -421,10 +406,8 @@ class PlaybackController(private val service: MediaSessionService) {
                         Log.d(DIAG_TAG, "[B] Delay setting ($savedDelay s) received during restore; deferred applyRepeatMode/publish")
                     }
                 }
-                crossfadeEnabled = prefs[booleanPreferencesKey("crossfade_enabled")] ?: false
-                crossfadeDurationMs = (prefs[intPreferencesKey("crossfade_duration_seconds")] ?: 5)
-                    .coerceIn(0, 30) * 1000L
-                syncCrossfadeWatcher()
+                transitions.setCrossfadeEnabled(prefs[booleanPreferencesKey("crossfade_enabled")] ?: false)
+                transitions.setCrossfadeDurationSeconds(prefs[intPreferencesKey("crossfade_duration_seconds")] ?: 5)
             }
         }
         restorePlaybackState()
@@ -449,41 +432,15 @@ class PlaybackController(private val service: MediaSessionService) {
         }
         applyMasterVolume()
         applyLoudnessBoost(player.audioSessionId)
-        syncCrossfadeWatcher()
+        transitions.syncCrossfadeWatcher()
         val newRoutePresets = Triple(settings.eqPresetSpeaker, settings.eqPresetWired, settings.eqPresetBluetooth)
         if (newRoutePresets != prevRoutePresets) {
             applyOutputRoutePreset(force = true)
         }
     }
 
-    private fun currentOutputRoute(): AudioOutputRoute {
-        val outputs = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull().orEmpty()
-        return when {
-            outputs.any {
-                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
-                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
-                    it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
-            } -> AudioOutputRoute.BLUETOOTH
-            outputs.any {
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                    it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                    it.type == AudioDeviceInfo.TYPE_USB_DEVICE
-            } -> AudioOutputRoute.WIRED
-            else -> AudioOutputRoute.SPEAKER
-        }
-    }
-
     private fun applyOutputRoutePreset(force: Boolean) {
-        val route = currentOutputRoute()
-        if (!force && route == lastOutputRoute) return
-        lastOutputRoute = route
-        val presetName = when (route) {
-            AudioOutputRoute.SPEAKER -> playerSettings.eqPresetSpeaker
-            AudioOutputRoute.WIRED -> playerSettings.eqPresetWired
-            AudioOutputRoute.BLUETOOTH -> playerSettings.eqPresetBluetooth
-        }.trim()
-        if (presetName.isEmpty()) return
+        val presetName = audioRouting.selectPresetNameForRoute(playerSettings, force) ?: return
         scope.launch {
             val preset = withContext(Dispatchers.IO) {
                 runCatching { dao.getAllPresets().first().firstOrNull { it.name.equals(presetName, ignoreCase = true) } }.getOrNull()
@@ -496,41 +453,30 @@ class PlaybackController(private val service: MediaSessionService) {
 
     private fun applyMasterVolume() {
         val song = _state.value.currentSong
-        val rg = AudioTransitionMath.replayGainMultiplier(
-            mode = playerSettings.replayGainMode,
+        val filePath = song?.filePath
+        val tags = if (playerSettings.replayGainMode != 0) {
+            audioRouting.cachedReplayGain(filePath).also { cached ->
+                if (cached == null && !filePath.isNullOrBlank()) {
+                    audioRouting.loadReplayGainAsync(filePath, scope) {
+                        if (!isReleased && _state.value.currentSong?.filePath == filePath) {
+                            applyMasterVolume()
+                        }
+                    }
+                }
+            }
+        } else null
+        player.volume = PlaybackAudioRouting.computeMasterVolume(
+            crossfadeGain = transitions.crossfadeGain,
+            sleepFadeMultiplier = sleepFadeMultiplier,
+            replayGainMode = playerSettings.replayGainMode,
             format = song?.format,
-            bitrate = song?.bitrate ?: 320
+            bitrate = song?.bitrate ?: 320,
+            replayGainTags = tags
         )
-        player.volume = (crossfadeGain * sleepFadeMultiplier * rg).coerceIn(0f, 1f)
     }
 
     private fun applyLoudnessBoost(sessionId: Int) {
-        val gainMb = (playerSettings.loudnessBoostDb * 100f).toInt()
-        try {
-            if (gainMb <= 0 || sessionId <= 0 || sessionId == C.AUDIO_SESSION_ID_UNSET) {
-                loudnessEnhancer?.setEnabled(false)
-                return
-            }
-            val supported = runCatching {
-                AudioEffect.queryEffects()?.any { it.type == AudioEffect.EFFECT_TYPE_LOUDNESS_ENHANCER } == true
-            }.getOrDefault(false)
-            if (!supported) {
-                loudnessEnhancer?.setEnabled(false)
-                return
-            }
-            if (loudnessEnhancer == null || loudnessSessionId != sessionId) {
-                loudnessEnhancer?.release()
-                loudnessEnhancer = LoudnessEnhancer(sessionId)
-                loudnessSessionId = sessionId
-            }
-            loudnessEnhancer?.setTargetGain(gainMb)
-            loudnessEnhancer?.setEnabled(true)
-        } catch (t: Throwable) {
-            Log.w("PlaybackController", "LoudnessEnhancer unavailable", t)
-            runCatching { loudnessEnhancer?.release() }
-            loudnessEnhancer = null
-            loudnessSessionId = C.AUDIO_SESSION_ID_UNSET
-        }
+        audioRouting.applyLoudnessBoost(sessionId, playerSettings.loudnessBoostDb)
     }
 
     suspend fun setQueue(
@@ -665,11 +611,8 @@ class PlaybackController(private val service: MediaSessionService) {
     fun next() {
         if (!isReleased) {
             cancelDelay(publishState = false)
-            crossfadeAtBoundary = false
             delayedAdvancePending = false
-            crossfadeJob?.cancel()
-            crossfadeGain = 1f
-            applyMasterVolume()
+            transitions.resetCrossfade()
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
             player.seekToNextMediaItem()
             player.play()
@@ -678,10 +621,7 @@ class PlaybackController(private val service: MediaSessionService) {
     fun previous() {
         if (!isReleased) {
             cancelDelay(publishState = false)
-            crossfadeAtBoundary = false
-            crossfadeJob?.cancel()
-            crossfadeGain = 1f
-            applyMasterVolume()
+            transitions.resetCrossfade()
             if (player.playbackState == Player.STATE_IDLE) player.prepare()
             if (playerSettings.rewindOnPrevious && player.currentPosition > RESTART_ON_PREVIOUS_THRESHOLD_MS) {
                 player.seekTo(0L)
@@ -949,100 +889,22 @@ class PlaybackController(private val service: MediaSessionService) {
         if (isReleased) return
         playbackDelayController.setDelay(seconds)
         delayedAdvancePending = false
-        crossfadeAtBoundary = false
-        crossfadeJob?.cancel()
-        crossfadeJob = null
-        crossfadeGain = 1f
-        applyMasterVolume()
+        transitions.resetCrossfade()
         applyRepeatMode()
         publish()
     }
 
     fun setCrossfadeEnabled(enabled: Boolean) {
-        if (isReleased) return
-        crossfadeEnabled = enabled
-        if (!enabled) {
-            crossfadeJob?.cancel()
-            crossfadeJob = null
-            crossfadeAtBoundary = false
-            crossfadeGain = 1f
-            applyMasterVolume()
-        }
-        syncCrossfadeWatcher()
+        transitions.setCrossfadeEnabled(enabled)
     }
 
     fun setCrossfadeDuration(seconds: Int) {
-        if (isReleased) return
-        crossfadeDurationMs = seconds.coerceIn(0, 30) * 1000L
-        if (crossfadeDurationMs == 0L) {
-            crossfadeJob?.cancel()
-            crossfadeJob = null
-            crossfadeAtBoundary = false
-            crossfadeGain = 1f
-            applyMasterVolume()
-        }
-        syncCrossfadeWatcher()
-    }
-
-    private fun syncCrossfadeWatcher() {
-        val shouldWatch = !isReleased && crossfadeEnabled && crossfadeDurationMs > 0L && playerSettings.gaplessEnabled && player.isPlaying
-        if (shouldWatch) {
-            if (crossfadeWatcherJob?.isActive == true) return
-            crossfadeWatcherJob = scope.launch {
-                while (isActive && !isReleased && crossfadeEnabled && crossfadeDurationMs > 0L && playerSettings.gaplessEnabled && player.isPlaying) {
-                    updateCrossfadeVolume()
-                    delay(50L)
-                }
-            }
-        } else {
-            crossfadeWatcherJob?.cancel()
-            crossfadeWatcherJob = null
-        }
-    }
-
-    private fun updateCrossfadeVolume() {
-        if (!crossfadeEnabled || crossfadeDurationMs <= 0L || !playerSettings.gaplessEnabled || !player.isPlaying || (playbackDelayController.hasDelay && crossfadeAtBoundary)) return
-        val duration = player.duration
-        if (duration <= 0L || duration == C.TIME_UNSET || !player.hasNextMediaItem()) return
-        val remaining = duration - player.currentPosition
-        if (remaining in 1L..crossfadeDurationMs) {
-            val curve = CrossfadeCurve.fromId(playerSettings.crossfadeCurve)
-            crossfadeGain = curve.fadeOutGain(remaining.toFloat() / crossfadeDurationMs.toFloat())
-            applyMasterVolume()
-        }
-    }
-
-    private fun startFadeIn() {
-        crossfadeJob?.cancel()
-        if (!crossfadeEnabled || crossfadeDurationMs <= 0L || !playerSettings.gaplessEnabled) {
-            crossfadeAtBoundary = false
-            crossfadeGain = 1f
-            applyMasterVolume()
-            return
-        }
-        val duration = crossfadeDurationMs
-        val curve = CrossfadeCurve.fromId(playerSettings.crossfadeCurve)
-        crossfadeJob = scope.launch {
-            val startedAt = System.currentTimeMillis()
-            while (isActive && !isReleased && player.isPlaying) {
-                val progress = ((System.currentTimeMillis() - startedAt).toFloat() / duration).coerceIn(0f, 1f)
-                crossfadeGain = curve.fadeInGain(progress)
-                applyMasterVolume()
-                if (progress >= 1f) break
-                delay(40L)
-            }
-            if (!isReleased) {
-                crossfadeGain = 1f
-                applyMasterVolume()
-                crossfadeAtBoundary = false
-            }
-        }
+        transitions.setCrossfadeDurationSeconds(seconds)
     }
 
     fun setAbLoop(startMs: Long?, endMs: Long?, enabled: Boolean) {
         if (isReleased) return
-        abLoopState = AbLoopState(startMs = startMs, endMs = endMs, enabled = enabled)
-        syncAbLoopWatcher()
+        transitions.setAbLoop(startMs, endMs, enabled)
         publish()
     }
 
@@ -1056,34 +918,11 @@ class PlaybackController(private val service: MediaSessionService) {
         applyMasterVolume()
     }
 
-    private fun syncAbLoopWatcher() {
-        val shouldWatch = !isReleased && abLoopState.enabled && abLoopState.startMs != null && abLoopState.endMs != null && player.isPlaying
-        if (shouldWatch) {
-            if (abLoopWatcherJob?.isActive == true) return
-            abLoopWatcherJob = scope.launch {
-                while (isActive && !isReleased && abLoopState.enabled && player.isPlaying) {
-                    val pos = player.currentPosition
-                    if (abLoopState.shouldWrap(pos)) {
-                        player.seekTo(abLoopState.startMs ?: 0L)
-                    }
-                    delay(80L)
-                }
-            }
-        } else {
-            abLoopWatcherJob?.cancel()
-            abLoopWatcherJob = null
-        }
-    }
-
     fun cancelDelay(publishState: Boolean = true) {
         if (isReleased) return
         playbackDelayController.cancelDelay()
         delayedAdvancePending = false
-        crossfadeAtBoundary = false
-        crossfadeJob?.cancel()
-        crossfadeJob = null
-        crossfadeGain = 1f
-        applyMasterVolume()
+        transitions.resetCrossfade()
         if (publishState) publish()
     }
 
@@ -1091,11 +930,8 @@ class PlaybackController(private val service: MediaSessionService) {
         if (isReleased) return
         if (playbackDelayController.hasDelay) {
             delayedAdvancePending = true
-            crossfadeAtBoundary = true
-            crossfadeJob?.cancel()
-            crossfadeJob = null
-            crossfadeGain = 1f
-            applyMasterVolume()
+            transitions.resetCrossfade()
+            transitions.crossfadeAtBoundary = true
             player.pause()
             playbackDelayController.startDelay()
         } else {
@@ -1412,7 +1248,7 @@ class PlaybackController(private val service: MediaSessionService) {
     private var nextRevision = 1L
     private var lastPublishedRevision = 0L
 
-    private data class PlaybackSnapshot(
+    internal data class PlaybackSnapshot(
         val revision: Long,
         val currentSong: SongEntity?,
         val currentSongId: String?,
@@ -1494,9 +1330,9 @@ class PlaybackController(private val service: MediaSessionService) {
             repeatMode = snapshot.repeatMode,
             queue = snapshot.queue,
             audioSessionId = snapshot.audioSessionId,
-            loopStartMs = abLoopState.startMs,
-            loopEndMs = abLoopState.endMs,
-            loopEnabled = abLoopState.enabled,
+            loopStartMs = transitions.abLoopState.startMs,
+            loopEndMs = transitions.abLoopState.endMs,
+            loopEnabled = transitions.abLoopState.enabled,
             stereoBalance = playerSettings.stereoBalance
         )
         val bundle = buildStateBundle(snapshot)
@@ -1505,28 +1341,13 @@ class PlaybackController(private val service: MediaSessionService) {
         }
     }
 
-    private fun buildStateBundle(snapshot: PlaybackSnapshot): Bundle = Bundle().apply {
-        putLong("state_revision", snapshot.revision)
-        putString("current_song_id", snapshot.currentSongId)
-        putBoolean("is_playing", snapshot.isPlaying)
-        putLong("position_ms", snapshot.positionMs)
-        putLong("duration_ms", snapshot.durationMs)
-        putLong("buffered_position_ms", snapshot.bufferedPositionMs)
-        putFloat("beat_energy", snapshot.beatEnergy)
-        putBoolean("is_preparing", snapshot.isPreparing)
-        putInt("auto_next_countdown", snapshot.autoNextCountdownSeconds ?: -1)
-        putBoolean(SHUFFLE_ENABLED, snapshot.shuffleEnabled)
-        putInt(SHUFFLE_MODE, snapshot.shuffleMode.ordinal)
-        putInt(SHUFFLE_TYPE, snapshot.shuffleType.ordinal)
-        putInt(REPEAT_MODE, snapshot.repeatMode.ordinal)
-        putStringArrayList("queue_ids", ArrayList(snapshot.queue.map { it.id }))
-        putInt("audio_session_id", snapshot.audioSessionId)
-        putLong(LOOP_START_MS, abLoopState.startMs ?: -1L)
-        putLong(LOOP_END_MS, abLoopState.endMs ?: -1L)
-        putBoolean(LOOP_ENABLED, abLoopState.enabled)
-        putBoolean(RESTORE_COMPLETE, restorationFinished.get())
-        putBoolean(EXPLICITLY_EMPTY, queueExplicitlyCleared.get())
-    }
+    private fun buildStateBundle(snapshot: PlaybackSnapshot): Bundle =
+        PlaybackStateBundleBuilder.build(
+            snapshot = snapshot,
+            abLoopState = transitions.abLoopState,
+            restoreComplete = restorationFinished.get(),
+            explicitlyEmpty = queueExplicitlyCleared.get()
+        )
 
     private fun buildCurrentStateBundle(): Bundle {
         val currentState = _state.value
@@ -1658,18 +1479,12 @@ class PlaybackController(private val service: MediaSessionService) {
 
     fun release() {
         if (!_isReleased.compareAndSet(false, true)) return
-        runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
-        abLoopWatcherJob?.cancel()
-        abLoopWatcherJob = null
-        crossfadeWatcherJob?.cancel()
-        crossfadeWatcherJob = null
-        crossfadeJob?.cancel()
-        crossfadeJob = null
+        audioRouting.unregisterAudioDeviceCallback(audioDeviceCallback)
+        transitions.cancelAll()
         player.removeListener(playerListener)
         playbackDelayController.release()
         audioEffectsController.release()
-        runCatching { loudnessEnhancer?.release() }
-        loudnessEnhancer = null
+        audioRouting.releaseLoudness()
         mediaSession.release()
         player.release()
         scope.cancel()

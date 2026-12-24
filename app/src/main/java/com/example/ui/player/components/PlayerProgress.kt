@@ -31,7 +31,8 @@ fun PlayerProgress(
     isPlaying: Boolean = true,
     loopStartMs: Long? = null,
     loopEndMs: Long? = null,
-    loopEnabled: Boolean = false
+    loopEnabled: Boolean = false,
+    bookmarkPositionsMs: List<Long> = emptyList()
 ) {
     Box(
         modifier = modifier
@@ -52,7 +53,8 @@ fun PlayerProgress(
             beatEnergy = beatEnergy,
             loopStartMs = loopStartMs,
             loopEndMs = loopEndMs,
-            loopEnabled = loopEnabled
+            loopEnabled = loopEnabled,
+            bookmarkPositionsMs = bookmarkPositionsMs
         )
     }
 }

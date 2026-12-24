@@ -35,6 +35,14 @@ import com.example.ui.library.PlaylistsScreen
 import com.example.ui.library.model.toPlaylistUiModels
 import com.example.ui.theme.OniSkin
 import com.example.ui.viewmodel.MusicPlayerViewModel
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.testTag
+import com.example.data.smartplaylist.SmartPlaylistEngine
+import com.example.data.smartplaylist.SmartPlaylistStore
+import com.example.ui.library.DuplicateFinderDialog
+import com.example.ui.library.SmartPlaylistBuilderDialog
+import com.example.utils.DuplicateFinder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,7 +58,12 @@ fun SmartPlaylistsView(
     onActiveSmartPlaylistTypeChange: (String?) -> Unit,
     onShowTrackMenu: (SongEntity) -> Unit
 ) {
-    // Computations based on rules
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val customPlaylists by remember(context) { SmartPlaylistStore.observe(context) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    var showBuilderDialog by remember { mutableStateOf(false) }
+
     val recentlyPlayed = remember(songs) {
         songs.filter { it.lastPlayedTimestamp > 0 }
             .sortedByDescending { it.lastPlayedTimestamp }
@@ -64,68 +77,110 @@ fun SmartPlaylistsView(
     }
 
     if (activeSmartPlaylistType == null) {
-        // Render 4 Smart Playlist cards adaptively
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter
         ) {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 156.dp),
-                contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 1040.dp)
             ) {
-                item {
-                    SmartPlaylistCard(
-                        title = "Recently Played",
-                        count = recentlyPlayed.size,
-                        icon = Icons.Default.Schedule,
-                        bgColor = Color(0x1F2196F3),
-                        iconColor = Color(0xFF2196F3),
-                        onClick = { onActiveSmartPlaylistTypeChange("Recently Played") }
-                    )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    FilledTonalButton(
+                        onClick = { showBuilderDialog = true },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("create_smart_playlist_button"),
+                        shape = OniSkin.shapes.button
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("New Smart Playlist")
+                    }
                 }
-                item {
-                    SmartPlaylistCard(
-                        title = "Favorites",
-                        count = favorites.size,
-                        icon = Icons.Default.Favorite,
-                        bgColor = Color(0x1FF44336),
-                        iconColor = Color(0xFFF44336),
-                        onClick = { onActiveSmartPlaylistTypeChange("Favorites") }
-                    )
-                }
-                item {
-                    SmartPlaylistCard(
-                        title = "High Rating",
-                        count = highRating.size,
-                        icon = Icons.Default.Star,
-                        bgColor = Color(0x1FFFF9800),
-                        iconColor = Color(0xFFFF9800),
-                        onClick = { onActiveSmartPlaylistTypeChange("High Rating") }
-                    )
-                }
-                item {
-                    SmartPlaylistCard(
-                        title = "Never Played",
-                        count = neverPlayed.size,
-                        icon = Icons.Default.MusicOff,
-                        bgColor = Color(0x1F9E9E9E),
-                        iconColor = Color(0xFF9E9E9E),
-                        onClick = { onActiveSmartPlaylistTypeChange("Never Played") }
-                    )
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 156.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item {
+                        SmartPlaylistCard(
+                            title = "Recently Played",
+                            count = recentlyPlayed.size,
+                            icon = Icons.Default.Schedule,
+                            bgColor = OniSkin.colors.primaryContainer,
+                            iconColor = OniSkin.colors.primary,
+                            onClick = { onActiveSmartPlaylistTypeChange("Recently Played") }
+                        )
+                    }
+                    item {
+                        SmartPlaylistCard(
+                            title = "Favorites",
+                            count = favorites.size,
+                            icon = Icons.Default.Favorite,
+                            bgColor = OniSkin.colors.error.copy(alpha = 0.14f),
+                            iconColor = OniSkin.colors.error,
+                            onClick = { onActiveSmartPlaylistTypeChange("Favorites") }
+                        )
+                    }
+                    item {
+                        SmartPlaylistCard(
+                            title = "High Rating",
+                            count = highRating.size,
+                            icon = Icons.Default.Star,
+                            bgColor = OniSkin.colors.accentSecondary.copy(alpha = 0.18f),
+                            iconColor = OniSkin.colors.accentSecondary,
+                            onClick = { onActiveSmartPlaylistTypeChange("High Rating") }
+                        )
+                    }
+                    item {
+                        SmartPlaylistCard(
+                            title = "Never Played",
+                            count = neverPlayed.size,
+                            icon = Icons.Default.MusicOff,
+                            bgColor = OniSkin.colors.surfaceVariant,
+                            iconColor = OniSkin.colors.textSecondary,
+                            onClick = { onActiveSmartPlaylistTypeChange("Never Played") }
+                        )
+                    }
+                    customPlaylists.forEach { def ->
+                        item(key = def.id) {
+                            val matchCount = remember(def, songs) {
+                                SmartPlaylistEngine.evaluate(def, songs).size
+                            }
+                            SmartPlaylistCard(
+                                title = def.name,
+                                count = matchCount,
+                                icon = Icons.Default.AutoAwesome,
+                                bgColor = OniSkin.colors.primaryContainer,
+                                iconColor = OniSkin.colors.primary,
+                                onClick = { onActiveSmartPlaylistTypeChange(SmartPlaylistStore.CUSTOM_PREFIX + def.id) },
+                                onDelete = { scope.launch { SmartPlaylistStore.delete(context, def.id) } }
+                            )
+                        }
+                    }
                 }
             }
         }
     } else {
-        // Render list of matching songs
-        val playlistSongs = when (activeSmartPlaylistType) {
-            "Recently Played" -> recentlyPlayed
-            "Favorites" -> favorites
-            "High Rating" -> highRating
+        val customDef = if (activeSmartPlaylistType.startsWith(SmartPlaylistStore.CUSTOM_PREFIX)) {
+            val id = activeSmartPlaylistType.removePrefix(SmartPlaylistStore.CUSTOM_PREFIX)
+            customPlaylists.firstOrNull { it.id == id }
+        } else null
+
+        val playlistSongs = when {
+            customDef != null -> remember(customDef, songs) { SmartPlaylistEngine.evaluate(customDef, songs) }
+            activeSmartPlaylistType == "Recently Played" -> recentlyPlayed
+            activeSmartPlaylistType == "Favorites" -> favorites
+            activeSmartPlaylistType == "High Rating" -> highRating
             else -> neverPlayed
         }
 
@@ -141,16 +196,33 @@ fun SmartPlaylistsView(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = activeSmartPlaylistType,
+                    text = customDef?.name ?: activeSmartPlaylistType,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = OniSkin.colors.textPrimary,
+                    modifier = Modifier.weight(1f)
                 )
+                if (customDef != null) {
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                SmartPlaylistStore.delete(context, customDef.id)
+                                onActiveSmartPlaylistTypeChange(null)
+                            }
+                        }
+                    ) {
+                        Icon(
+                            Icons.Default.DeleteOutline,
+                            contentDescription = "Delete smart playlist",
+                            tint = OniSkin.colors.error
+                        )
+                    }
+                }
             }
 
             if (playlistSongs.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No songs match this rule yet", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("No songs match this rule yet", color = OniSkin.colors.textSecondary)
                 }
             } else {
                 SongsListView(
@@ -163,6 +235,19 @@ fun SmartPlaylistsView(
             }
         }
     }
+
+    if (showBuilderDialog) {
+        SmartPlaylistBuilderDialog(
+            songs = songs,
+            onSave = { definition ->
+                scope.launch {
+                    SmartPlaylistStore.save(context, definition)
+                    showBuilderDialog = false
+                }
+            },
+            onDismiss = { showBuilderDialog = false }
+        )
+    }
 }
 
 @Composable
@@ -172,13 +257,14 @@ fun SmartPlaylistCard(
     icon: ImageVector,
     bgColor: Color,
     iconColor: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onDelete: (() -> Unit)? = null
 ) {
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+        colors = CardDefaults.cardColors(containerColor = OniSkin.colors.surface),
+        border = BorderStroke(1.dp, OniSkin.colors.outline.copy(alpha = 0.2f)),
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 120.dp)
@@ -189,18 +275,41 @@ fun SmartPlaylistCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .background(bgColor, CircleShape),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
             ) {
-                Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(24.dp))
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .background(bgColor, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(24.dp))
+                }
+                if (onDelete != null) {
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            Icons.Default.DeleteOutline,
+                            contentDescription = "Delete $title",
+                            tint = OniSkin.colors.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
 
             Column {
-                Text(title, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onBackground)
-                Text("$count songs", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    title,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = OniSkin.colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text("$count songs", fontSize = 12.sp, color = OniSkin.colors.textSecondary)
             }
         }
     }
@@ -344,7 +453,22 @@ fun BatchTagEditorView(
 ) {
     val selectedIds = remember { mutableStateListOf<String>() }
     var showBatchDialog by remember { mutableStateOf(false) }
+    var showDuplicateDialog by remember { mutableStateOf(false) }
+    var filterMode by remember { mutableStateOf(0) } // 0=All, 1=Missing Art, 2=Missing Genre, 3=Missing Year, 4=Duplicates
     val context = LocalContext.current
+
+    val duplicateIds = remember(songs) {
+        DuplicateFinder.findDuplicates(songs).flatMap { g -> g.songs.map { it.id } }.toSet()
+    }
+    val filteredSongs = remember(songs, filterMode, duplicateIds) {
+        when (filterMode) {
+            1 -> songs.filter { it.albumArtUri.isNullOrBlank() }
+            2 -> songs.filter { it.displayGenre.isBlank() || it.displayGenre.equals("Unknown", true) }
+            3 -> songs.filter { it.displayYear.isBlank() }
+            4 -> songs.filter { it.id in duplicateIds }
+            else -> songs
+        }
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -364,14 +488,24 @@ fun BatchTagEditorView(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Batch Tag Editor", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("${selectedIds.size} selected for multi-edit", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${selectedIds.size} selected • ${filteredSongs.size} shown", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { showDuplicateDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("batch_find_duplicates_button")
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Duplicates")
+                    }
+
                     Button(
                         onClick = {
                             if (selectedIds.isEmpty()) {
-                                selectedIds.addAll(songs.map { it.id })
+                                selectedIds.addAll(filteredSongs.map { it.id })
                             } else {
                                 selectedIds.clear()
                             }
@@ -380,7 +514,7 @@ fun BatchTagEditorView(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.heightIn(min = 48.dp)
                     ) {
-                        Text(if (selectedIds.size == songs.size) "Deselect All" else "Select All")
+                        Text(if (selectedIds.size == filteredSongs.size && filteredSongs.isNotEmpty()) "Clear" else "Select All")
                     }
 
                     Button(
@@ -396,8 +530,25 @@ fun BatchTagEditorView(
                     ) {
                         Icon(Icons.Default.EditNote, contentDescription = null)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Edit Selected")
+                        Text("Edit")
                     }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("All", "Missing Art", "Missing Genre", "Missing Year", "Duplicates (${duplicateIds.size})").forEachIndexed { idx, label ->
+                    FilterChip(
+                        selected = filterMode == idx,
+                        onClick = { filterMode = idx },
+                        label = { Text(label) },
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    )
                 }
             }
 
@@ -406,7 +557,7 @@ fun BatchTagEditorView(
                     .fillMaxSize()
                     .weight(1f)
             ) {
-                items(songs) { song ->
+                items(filteredSongs, key = { it.id }) { song ->
                     val isSelected = selectedIds.contains(song.id)
                     Row(
                         modifier = Modifier
@@ -448,6 +599,18 @@ fun BatchTagEditorView(
                 }
             }
         }
+    }
+
+    if (showDuplicateDialog) {
+        DuplicateFinderDialog(
+            songs = songs,
+            onSelectExtraCopies = { extraIds ->
+                selectedIds.clear()
+                selectedIds.addAll(extraIds)
+                filterMode = 4
+            },
+            onDismiss = { showDuplicateDialog = false }
+        )
     }
 
     if (showBatchDialog) {

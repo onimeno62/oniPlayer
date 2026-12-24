@@ -277,12 +277,22 @@ fun LibraryHostScreen(
         val byId = songs.associateBy { it.id }
         ids.mapNotNull(byId::get)
     }
-    val smartPlaylistSongs = remember(activeSmartPlaylistType, songs, favorites) {
-        when (activeSmartPlaylistType) {
-            "Recently Played" -> songs.filter { it.lastPlayedTimestamp > 0 }.sortedByDescending { it.lastPlayedTimestamp }
-            "Favorites" -> favorites
-            "High Rating" -> songs.filter { it.rating >= 4 }.sortedByDescending { it.rating }
-            "Never Played" -> songs.filter { it.playCount == 0 }
+    val customSmartPlaylists by remember(context) {
+        com.example.data.smartplaylist.SmartPlaylistStore.observe(context)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeCustomSmartPlaylist = remember(activeSmartPlaylistType, customSmartPlaylists) {
+        val key = activeSmartPlaylistType ?: return@remember null
+        if (!key.startsWith(com.example.data.smartplaylist.SmartPlaylistStore.CUSTOM_PREFIX)) return@remember null
+        val id = key.removePrefix(com.example.data.smartplaylist.SmartPlaylistStore.CUSTOM_PREFIX)
+        customSmartPlaylists.firstOrNull { it.id == id }
+    }
+    val smartPlaylistSongs = remember(activeSmartPlaylistType, activeCustomSmartPlaylist, songs, favorites) {
+        when {
+            activeCustomSmartPlaylist != null -> com.example.data.smartplaylist.SmartPlaylistEngine.evaluate(activeCustomSmartPlaylist, songs)
+            activeSmartPlaylistType == "Recently Played" -> songs.filter { it.lastPlayedTimestamp > 0 }.sortedByDescending { it.lastPlayedTimestamp }
+            activeSmartPlaylistType == "Favorites" -> favorites
+            activeSmartPlaylistType == "High Rating" -> songs.filter { it.rating >= 4 }.sortedByDescending { it.rating }
+            activeSmartPlaylistType == "Never Played" -> songs.filter { it.playCount == 0 }
             else -> emptyList()
         }
     }
@@ -392,6 +402,7 @@ fun LibraryHostScreen(
                 else -> group
             }
             activePlaylist != null -> activePlaylist!!.name
+            activeCustomSmartPlaylist != null -> activeCustomSmartPlaylist.name
             activeSmartPlaylistType != null -> activeSmartPlaylistType!!
             else -> categoryTitle
         }
@@ -405,7 +416,7 @@ fun LibraryHostScreen(
         }
         val statsText = when (index) {
             CAT_PLAYLISTS -> if (activePlaylist != null) "Playlist" else "${playlists.size} playlists"
-            CAT_SMART -> if (activeSmartPlaylistType != null) "Smart playlist" else "4 dynamic lists"
+            CAT_SMART -> if (activeSmartPlaylistType != null) "Smart playlist" else "${4 + customSmartPlaylists.size} dynamic lists"
             CAT_BATCH -> "Multi-edit tags"
             else -> libraryStatsLine(baseSongs.size, baseSongs.sumOf { it.duration.toLong() }, extra)
         }

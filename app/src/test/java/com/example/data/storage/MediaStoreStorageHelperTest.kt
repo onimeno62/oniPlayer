@@ -64,4 +64,62 @@ class MediaStoreStorageHelperTest {
         assertNotNull(MediaStoreStorageHelper.buildAudioUri("42"))
         assertNull(MediaStoreStorageHelper.buildAudioUri("preview_1"))
     }
+
+    @Test
+    fun sanitizeFileNameStripsControlCharsAndCapsUtf8Bytes() {
+        assertEquals(
+            "CleanTitle.mp3",
+            MediaStoreStorageHelper.sanitizeFileName("Clean\n\r\t\u0000Title . ", "mp3")
+        )
+        val longBase = "あ".repeat(120) // 360 UTF-8 bytes
+        val capped = MediaStoreStorageHelper.sanitizeFileName(longBase, "flac")
+        assertTrue(capped.endsWith(".flac"))
+        assertTrue(capped.toByteArray(Charsets.UTF_8).size <= 255)
+    }
+
+    @Test
+    fun renameAudioRejectsSeparatorsAndDotNames() {
+        val badNames = listOf("../escape.mp3", "sub/track.mp3", "sub\\track.mp3", ".", "..", "bad\u0000.mp3")
+        badNames.forEach { name ->
+            val result = MediaStoreStorageHelper.renameAudio(
+                context = context,
+                songId = "10",
+                oldPath = "${context.cacheDir.absolutePath}/orig.mp3",
+                sanitizedName = name,
+                sdkInt = 28
+            )
+            assertTrue("Expected Failed for '$name' but got $result", result is StorageRenameResult.Failed)
+        }
+    }
+
+    @Test
+    fun renameAudioAllowsCaseOnlyRenameOnLegacyApi() {
+        val dir = context.cacheDir.resolve("rename_case_test").apply { mkdirs() }
+        val original = dir.resolve("song.mp3").apply { writeText("audio") }
+        try {
+            val result = MediaStoreStorageHelper.renameAudio(
+                context = context,
+                songId = "non_numeric",
+                oldPath = original.absolutePath,
+                sanitizedName = "Song.mp3",
+                sdkInt = 28
+            )
+            assertTrue("Expected Renamed but got $result", result is StorageRenameResult.Renamed)
+            assertEquals("Song.mp3", (result as StorageRenameResult.Renamed).newDisplayName)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun deleteAudioReturnsNotFoundForMissingFileOnLegacyApi() {
+        val missing = context.cacheDir.resolve("does_not_exist_${System.nanoTime()}.mp3")
+        val result = MediaStoreStorageHelper.deleteAudio(
+            context = context,
+            songId = "non_numeric",
+            filePath = missing.absolutePath,
+            sdkInt = 28
+        )
+        assertEquals(StorageDeleteResult.NotFound, result)
+    }
 }

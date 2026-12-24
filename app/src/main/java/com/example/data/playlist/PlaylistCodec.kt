@@ -20,8 +20,8 @@ object PlaylistCodec {
         appendLine("#EXTM3U")
         songs.forEach { song ->
             val durationSec = (song.duration / 1000L).coerceAtLeast(0L)
-            appendLine("#EXTINF:$durationSec,${song.displayArtist} - ${song.displayTitle}")
-            appendLine(song.filePath)
+            appendLine("#EXTINF:$durationSec,${sanitizeLine(song.displayArtist)} - ${sanitizeLine(song.displayTitle)}")
+            appendLine(sanitizeLine(song.filePath))
         }
     }
 
@@ -30,8 +30,8 @@ object PlaylistCodec {
         songs.forEachIndexed { index, song ->
             val n = index + 1
             val durationSec = (song.duration / 1000L).coerceAtLeast(0L)
-            appendLine("File$n=${song.filePath}")
-            appendLine("Title$n=${song.displayArtist} - ${song.displayTitle}")
+            appendLine("File$n=${sanitizeLine(song.filePath)}")
+            appendLine("Title$n=${sanitizeLine(song.displayArtist)} - ${sanitizeLine(song.displayTitle)}")
             appendLine("Length$n=$durationSec")
         }
         appendLine("NumberOfEntries=${songs.size}")
@@ -137,9 +137,9 @@ object PlaylistCodec {
     fun matchSongs(entries: List<PlaylistEntry>, library: List<SongEntity>): List<SongEntity> {
         if (entries.isEmpty() || library.isEmpty()) return emptyList()
         val byExactPath = library.associateBy { it.filePath }
-        val byLowerPath = library.associateBy { it.filePath.lowercase(Locale.ROOT) }
+        val byLowerPath = library.groupBy { it.filePath.lowercase(Locale.ROOT) }
         val byFileName = library.groupBy { File(it.filePath).name.lowercase(Locale.ROOT) }
-        val byTitleArtist = library.associateBy {
+        val byTitleArtist = library.groupBy {
             normalize(it.displayTitle) + "|" + normalize(it.displayArtist)
         }
 
@@ -147,12 +147,12 @@ object PlaylistCodec {
         val seenIds = mutableSetOf<String>()
 
         entries.forEach { entry ->
-            val loc = entry.location.trim()
+            val loc = decodeFileLocation(entry.location)
             val candidate = byExactPath[loc]
-                ?: byLowerPath[loc.lowercase(Locale.ROOT)]
+                ?: byLowerPath[loc.lowercase(Locale.ROOT)]?.singleOrNull()
                 ?: byFileName[File(loc.replace('\\', '/')).name.lowercase(Locale.ROOT)]?.singleOrNull()
                 ?: if (!entry.titleHint.isNullOrBlank() && !entry.artistHint.isNullOrBlank()) {
-                    byTitleArtist[normalize(entry.titleHint) + "|" + normalize(entry.artistHint)]
+                    byTitleArtist[normalize(entry.titleHint) + "|" + normalize(entry.artistHint)]?.singleOrNull()
                 } else {
                     null
                 }
@@ -162,6 +162,23 @@ object PlaylistCodec {
         }
         return matched
     }
+
+    private fun decodeFileLocation(raw: String): String {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("file://", ignoreCase = true)) return trimmed
+        val pathPart = trimmed.substringAfter("://")
+        val withoutHost = if (pathPart.startsWith("localhost/", ignoreCase = true)) {
+            pathPart.substring("localhost".length)
+        } else {
+            pathPart
+        }
+        return runCatching {
+            java.net.URLDecoder.decode(withoutHost, Charsets.UTF_8.name())
+        }.getOrDefault(withoutHost)
+    }
+
+    private fun sanitizeLine(value: String): String =
+        value.replace("\r", " ").replace("\n", " ").trim()
 
     private fun normalize(value: String): String =
         value.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " ")

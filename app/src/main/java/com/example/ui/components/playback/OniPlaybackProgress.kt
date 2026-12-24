@@ -48,7 +48,8 @@ fun OniPlaybackProgress(
     beatEnergy: Float = 0.5f,
     loopStartMs: Long? = null,
     loopEndMs: Long? = null,
-    loopEnabled: Boolean = false
+    loopEnabled: Boolean = false,
+    bookmarkPositionsMs: List<Long> = emptyList()
 ) {
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
@@ -192,6 +193,28 @@ fun OniPlaybackProgress(
                             topLeft = Offset(bX - 1.5.dp.toPx(), centerY - 12.dp.toPx()),
                             size = Size(3.dp.toPx(), 24.dp.toPx()),
                             cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                        )
+                    }
+                }
+            }
+
+            if (durationMs > 0L && bookmarkPositionsMs.isNotEmpty()) {
+                val bookmarkColor = OniSkin.colors.primary
+                val strokeColor = OniSkin.colors.surface
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val inset = 10.dp.toPx()
+                    val usableWidth = (size.width - inset * 2f).coerceAtLeast(1f)
+                    val centerY = size.height / 2f
+                    val radius = 3.5.dp.toPx()
+                    bookmarkPositionsMs.forEach { ms ->
+                        val frac = (ms.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                        val x = if (isRtl) size.width - inset - frac * usableWidth else inset + frac * usableWidth
+                        drawCircle(color = strokeColor, radius = radius + 1.2.dp.toPx(), center = Offset(x, centerY - 11.dp.toPx()))
+                        drawCircle(color = bookmarkColor, radius = radius, center = Offset(x, centerY - 11.dp.toPx()))
+                        drawRect(
+                            color = bookmarkColor.copy(alpha = 0.7f),
+                            topLeft = Offset(x - 0.75.dp.toPx(), centerY - 7.5.dp.toPx()),
+                            size = Size(1.5.dp.toPx(), 15.dp.toPx())
                         )
                     }
                 }
