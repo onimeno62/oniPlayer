@@ -81,7 +81,7 @@ import kotlin.math.absoluteValue
  * dynamic seekbar styles, and audio/artwork effects.
  * Consumes [PlayerUiState] from [MusicPlayerViewModel] via [collectAsStateWithLifecycle].
  */
-internal fun SongEntity.audioQualityLabel(): String {
+private fun SongEntity.audioQualityLabel(): String {
     val normalizedFormat = format.trim().uppercase().ifBlank {
         filePath.substringAfterLast('.', "").uppercase()
     }

@@ -63,7 +63,6 @@ fun AppearanceSettingsScreen(
     val selectedLineCount by viewModel.playerLyricLines.collectAsStateWithLifecycle()
     val audioVisualizerMode by viewModel.playerAudioVisualizer.collectAsStateWithLifecycle()
     val showPlayerBottomNav by viewModel.playerBottomNav.collectAsStateWithLifecycle()
-    val playerLayoutStyle by viewModel.playerLayoutStyle.collectAsStateWithLifecycle()
     val isSystemDark = isSystemInDarkTheme()
 
     var showResetDialog by remember { mutableStateOf(false) }
@@ -331,15 +330,6 @@ fun AppearanceSettingsScreen(
                         selectedIndex = nowPlayingEffect.coerceIn(0, 2),
                         onSelect = { viewModel.setNowPlayingEffect(it) },
                         testTag = "setting_artwork_effect"
-                    )
-                    SettingDivider()
-                    SettingsChoiceRow(
-                        title = "Now Playing Layout",
-                        description = "Switch between the Classic controller card and full-bleed Canvas player.",
-                        options = listOf("Classic", "Canvas"),
-                        selectedIndex = playerLayoutStyle.coerceIn(0, 1),
-                        onSelect = { viewModel.setPlayerLayoutStyle(it) },
-                        testTag = "setting_player_layout_style"
                     )
                     SettingDivider()
                     SwitchSettingRow(

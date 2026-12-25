@@ -118,7 +118,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     val playerLyricLines: StateFlow<Int> get() = appearancePrefs.playerLyricLines
     val playerAudioVisualizer: StateFlow<Int> get() = appearancePrefs.playerAudioVisualizer
     val playerBottomNav: StateFlow<Boolean> get() = appearancePrefs.playerBottomNav
-    val playerLayoutStyle: StateFlow<Int> get() = appearancePrefs.playerLayoutStyle
 
     private val _nextSongDelaySeconds = MutableStateFlow(0)
     val nextSongDelaySeconds: StateFlow<Int> = _nextSongDelaySeconds.asStateFlow()
@@ -739,7 +738,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     fun setPlayerLyricLines(lines: Int) = appearancePrefs.setPlayerLyricLines(lines)
     fun setPlayerAudioVisualizer(mode: Int) = appearancePrefs.setPlayerAudioVisualizer(mode)
     fun setPlayerBottomNav(enabled: Boolean) = appearancePrefs.setPlayerBottomNav(enabled)
-    fun setPlayerLayoutStyle(style: Int) = appearancePrefs.setPlayerLayoutStyle(style)
     fun setNowPlayingEffect(effect: Int) = appearancePrefs.setNowPlayingEffect(effect)
     fun setReduceMotionEnabled(enabled: Boolean) = appearancePrefs.setReduceMotionEnabled(enabled)
     fun resetAppearancePreferences() = appearancePrefs.resetDefaults()

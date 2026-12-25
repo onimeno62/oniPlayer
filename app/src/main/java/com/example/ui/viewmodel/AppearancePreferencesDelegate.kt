@@ -78,9 +78,6 @@ internal class AppearancePreferencesDelegate(
     private val _playerBottomNav = MutableStateFlow(true)
     val playerBottomNav: StateFlow<Boolean> = _playerBottomNav.asStateFlow()
 
-    private val _playerLayoutStyle = MutableStateFlow(0)
-    val playerLayoutStyle: StateFlow<Int> = _playerLayoutStyle.asStateFlow()
-
     fun applyFromPreferences(preferences: Preferences) {
         _selectedThemeOption.value = preferences[THEME_OPTION_KEY] ?: "Dark"
         _customAccentColor.value = preferences[ACCENT_COLOR_KEY] ?: "#3B73E3"
@@ -95,7 +92,6 @@ internal class AppearancePreferencesDelegate(
         _playerLyricLines.value = (preferences[PLAYER_LYRIC_LINES_KEY] ?: 2).coerceIn(1, 3)
         _playerAudioVisualizer.value = (preferences[PLAYER_AUDIO_VISUALIZER_KEY] ?: 0).coerceIn(0, 4)
         _playerBottomNav.value = preferences[PLAYER_BOTTOM_NAV_KEY] ?: true
-        _playerLayoutStyle.value = (preferences[PLAYER_LAYOUT_STYLE_KEY] ?: 0).coerceIn(0, 1)
         _cornerRadius.value = preferences[CORNER_RADIUS_KEY] ?: 16f
         _backgroundTransparency.value = preferences[BACKGROUND_TRANSPARENCY_KEY] ?: 50f
         _reduceMotionEnabled.value = preferences[REDUCE_MOTION_KEY] ?: false
@@ -185,12 +181,6 @@ internal class AppearancePreferencesDelegate(
         persist("player bottom nav") { it[PLAYER_BOTTOM_NAV_KEY] = enabled }
     }
 
-    fun setPlayerLayoutStyle(style: Int) {
-        val value = style.coerceIn(0, 1)
-        _playerLayoutStyle.value = value
-        persist("player layout style") { it[PLAYER_LAYOUT_STYLE_KEY] = value }
-    }
-
     fun setNowPlayingEffect(effect: Int) {
         val value = effect.coerceIn(0, 2)
         _nowPlayingEffect.value = value
@@ -219,7 +209,6 @@ internal class AppearancePreferencesDelegate(
         setPlayerLyricLines(2)
         setPlayerAudioVisualizer(0)
         setPlayerBottomNav(true)
-        setPlayerLayoutStyle(0)
     }
 
     suspend fun exportJson(): JSONObject {
@@ -241,7 +230,6 @@ internal class AppearancePreferencesDelegate(
             prefs[PLAYER_LYRIC_LINES_KEY]?.let { put("player_lyric_lines", it) }
             prefs[PLAYER_AUDIO_VISUALIZER_KEY]?.let { put("player_audio_visualizer", it) }
             prefs[PLAYER_BOTTOM_NAV_KEY]?.let { put("player_bottom_nav_v2", it) }
-            prefs[PLAYER_LAYOUT_STYLE_KEY]?.let { put("player_layout_style", it) }
             prefs[PLAYBACK_DELAY_KEY]?.let { put("playback_delay", it) }
             prefs[CROSSFADE_ENABLED_KEY]?.let { put("crossfade_enabled", it) }
             prefs[CROSSFADE_DURATION_KEY]?.let { put("crossfade_duration", it) }
@@ -270,7 +258,6 @@ internal class AppearancePreferencesDelegate(
             if (source.has("player_lyric_lines")) prefs[PLAYER_LYRIC_LINES_KEY] = source.getInt("player_lyric_lines").coerceIn(1, 3)
             if (source.has("player_audio_visualizer")) prefs[PLAYER_AUDIO_VISUALIZER_KEY] = source.getInt("player_audio_visualizer").coerceIn(0, 4)
             if (source.has("player_bottom_nav_v2")) prefs[PLAYER_BOTTOM_NAV_KEY] = source.getBoolean("player_bottom_nav_v2")
-            if (source.has("player_layout_style")) prefs[PLAYER_LAYOUT_STYLE_KEY] = source.getInt("player_layout_style").coerceIn(0, 1)
             if (source.has("playback_delay")) prefs[PLAYBACK_DELAY_KEY] = source.getInt("playback_delay").coerceIn(0, 600)
             if (source.has("crossfade_enabled")) prefs[CROSSFADE_ENABLED_KEY] = source.getBoolean("crossfade_enabled")
             if (source.has("crossfade_duration")) prefs[CROSSFADE_DURATION_KEY] = source.getInt("crossfade_duration").coerceIn(1, 20)
@@ -308,7 +295,6 @@ internal class AppearancePreferencesDelegate(
         val PLAYER_LYRIC_LINES_KEY = intPreferencesKey("player_lyric_lines")
         val PLAYER_AUDIO_VISUALIZER_KEY = intPreferencesKey("player_audio_visualizer")
         val PLAYER_BOTTOM_NAV_KEY = booleanPreferencesKey("player_bottom_nav_v2")
-        val PLAYER_LAYOUT_STYLE_KEY = intPreferencesKey("player_layout_style")
         val AUTO_SEARCH_ARTIST_DATA_KEY = booleanPreferencesKey("auto_search_artist_data")
         val AUTO_SEARCH_WIFI_ONLY_KEY = booleanPreferencesKey("auto_search_wifi_only")
         val AUTO_DOWNLOAD_LYRICS_KEY = booleanPreferencesKey("auto_download_lyrics")
