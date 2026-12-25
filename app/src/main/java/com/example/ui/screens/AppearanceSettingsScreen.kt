@@ -34,6 +34,7 @@ import com.example.ui.components.playback.OniPlaybackProgress
 import com.example.ui.player.AudioVisualizerMode
 import com.example.ui.player.SeekBarStyle
 import com.example.ui.theme.OniSkin
+import com.example.ui.theme.OniSkinRegistry
 import com.example.ui.viewmodel.MusicPlayerViewModel
 
 /**
@@ -48,6 +49,7 @@ fun AppearanceSettingsScreen(
     onOpenWidgets: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val skinId by viewModel.skinId.collectAsStateWithLifecycle()
     val selectedThemeOption by viewModel.selectedThemeOption.collectAsStateWithLifecycle()
     val materialYouEnabled by viewModel.materialYouEnabled.collectAsStateWithLifecycle()
     val useArtworkAccent by viewModel.useArtworkAccent.collectAsStateWithLifecycle()
@@ -84,9 +86,11 @@ fun AppearanceSettingsScreen(
     val previewDurationMs = 180_000L
 
     val activeSeekStyle = SeekBarStyle.entries.getOrElse(selectedSeekBarStyle) { SeekBarStyle.SIMPLE }
+    val activeSkinMeta = OniSkinRegistry.metadataFor(skinId)
     val accentSourceLabel = when {
         useArtworkAccent -> "Song Artwork"
         materialYouEnabled -> "Material You"
+        customAccentColor.equals("#3B73E3", ignoreCase = true) -> "${activeSkinMeta.name} Accent"
         else -> customAccentColor
     }
 
@@ -161,7 +165,7 @@ fun AppearanceSettingsScreen(
                                 Spacer(modifier = Modifier.width(OniSkin.spacing.sm))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "oniPlayer Default Skin",
+                                        text = "oniPlayer ${activeSkinMeta.name}",
                                         style = OniSkin.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = OniSkin.colors.textPrimary
@@ -340,6 +344,15 @@ fun AppearanceSettingsScreen(
                         testTag = "setting_player_bottom_nav"
                     )
                 }
+            }
+
+            // Skin Selector Section
+            item {
+                SkinPickerSection(
+                    selectedSkinId = skinId,
+                    isDarkPreview = OniSkin.colors.isDark,
+                    onSelectSkin = { viewModel.setSkinId(it) }
+                )
             }
 
             // Theme Section

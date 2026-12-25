@@ -44,6 +44,7 @@ import com.example.ui.viewmodel.MusicPlayerViewModel
 
 @Composable
 fun MainAppContainer(viewModel: MusicPlayerViewModel) {
+    val skinId by viewModel.skinId.collectAsState()
     val currentTheme by viewModel.currentTheme.collectAsState()
     val selectedThemeOption by viewModel.selectedThemeOption.collectAsState()
     val customAccentColor by viewModel.customAccentColor.collectAsState()
@@ -108,6 +109,7 @@ fun MainAppContainer(viewModel: MusicPlayerViewModel) {
 
     OniPlayerTheme(
         theme = currentTheme,
+        skinId = skinId,
         currentSong = currentSong,
         customAccentColor = customAccentColor,
         materialYouEnabled = materialYouEnabled,

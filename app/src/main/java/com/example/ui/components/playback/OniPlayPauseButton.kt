@@ -99,6 +99,8 @@ fun OniPlayPauseButton(
         else -> "Play"
     }
 
+    val controlShape = OniSkin.playbackControls.primaryShape
+
     Box(
         modifier = modifier
             .size(size)
@@ -107,10 +109,10 @@ fun OniPlayPauseButton(
                 scaleY = scale
             }
             .then(
-                if (elevation > 0.dp && enabled) Modifier.shadow(elevation, CircleShape)
+                if (elevation > 0.dp && enabled) Modifier.shadow(elevation, controlShape)
                 else Modifier
             )
-            .clip(CircleShape)
+            .clip(controlShape)
             .background(effectiveContainerColor)
             .clickable(
                 interactionSource = interactionSource,

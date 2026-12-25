@@ -1067,12 +1067,7 @@ fun PlayerContent(
                                 )
 
                                 com.example.ui.player.components.PlayerBookmarksQuickBar(
-                                    positionMs = uiState.position,
-                                    durationMs = uiState.duration,
-                                    bookmarks = bookmarks,
                                     sleepTimerResumePoint = sleepTimerResumePoint,
-                                    onSeek = onSeek,
-                                    onOpenBookmarks = onOpenBookmarks,
                                     onResumeFromSleepTimer = onResumeFromSleepTimer,
                                     onDismissSleepTimerResume = onDismissSleepTimerResume
                                 )
@@ -1243,12 +1238,7 @@ private fun PlayerControllerCard(
             )
 
             com.example.ui.player.components.PlayerBookmarksQuickBar(
-                positionMs = uiState.position,
-                durationMs = uiState.duration,
-                bookmarks = bookmarks,
                 sleepTimerResumePoint = sleepTimerResumePoint,
-                onSeek = onSeek,
-                onOpenBookmarks = onOpenBookmarks,
                 onResumeFromSleepTimer = onResumeFromSleepTimer,
                 onDismissSleepTimerResume = onDismissSleepTimerResume
             )

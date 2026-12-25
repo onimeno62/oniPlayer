@@ -189,7 +189,7 @@ private fun OniSkipButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(CircleShape)
+            .clip(OniSkin.playbackControls.secondaryShape)
             .then(interactionModifier),
         contentAlignment = Alignment.Center
     ) {

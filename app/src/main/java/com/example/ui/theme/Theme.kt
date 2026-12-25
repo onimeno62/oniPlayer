@@ -64,6 +64,7 @@ private fun TextStyle.scaled(factor: Float): TextStyle =
 @Composable
 fun OniPlayerTheme(
     theme: OniTheme = OniTheme.CLASSIC_DARK,
+    skinId: String = DefaultSkin.ID,
     currentSong: SongEntity? = null,
     customAccentColor: String = "#3B73E3",
     materialYouEnabled: Boolean = false,
@@ -77,19 +78,25 @@ fun OniPlayerTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
+    val resolvedSkinId = OniSkinRegistry.normalizeId(skinId)
     val themeColors = ThemeProvider.getThemeColors(theme)
     val isAmoled = theme == OniTheme.COSMIC_OBSIDIAN
 
-    // Resolve user accent (Material You or Custom Hex) across BOTH light and dark/AMOLED modes
-    val parsedCustomAccent = remember(customAccentColor) {
-        try {
-            Color(android.graphics.Color.parseColor(customAccentColor))
-        } catch (_: Exception) {
-            DefaultSkin.DefaultPrimaryBlue
+    // Use the active skin's signature accent when the user hasn't picked a custom color override
+    val usingDefaultAccentHex = customAccentColor.equals("#3B73E3", ignoreCase = true)
+    val parsedCustomAccent = remember(customAccentColor, resolvedSkinId, themeColors.isDark) {
+        if (usingDefaultAccentHex) {
+            OniSkinRegistry.defaultAccentFor(resolvedSkinId, themeColors.isDark)
+        } else {
+            try {
+                Color(android.graphics.Color.parseColor(customAccentColor))
+            } catch (_: Exception) {
+                OniSkinRegistry.defaultAccentFor(resolvedSkinId, themeColors.isDark)
+            }
         }
     }
 
-    val (basePrimary, baseSecondary) = remember(parsedCustomAccent, materialYouEnabled, themeColors.isDark) {
+    val (basePrimary, baseSecondary) = remember(parsedCustomAccent, materialYouEnabled, themeColors.isDark, resolvedSkinId, usingDefaultAccentHex) {
         if (materialYouEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             try {
                 val scheme = if (themeColors.isDark) {
@@ -101,6 +108,9 @@ fun OniPlayerTheme(
             } catch (_: Exception) {
                 parsedCustomAccent to lerp(parsedCustomAccent, Color.White, 0.25f)
             }
+        } else if (usingDefaultAccentHex) {
+            OniSkinRegistry.defaultAccentFor(resolvedSkinId, themeColors.isDark) to
+                OniSkinRegistry.defaultSecondaryFor(resolvedSkinId, themeColors.isDark)
         } else {
             val secondary = if (themeColors.isDark) {
                 lerp(parsedCustomAccent, Color(0xFF8AB4FF), 0.28f)
@@ -129,6 +139,7 @@ fun OniPlayerTheme(
 
     // Build the active OniSkinTokens applying AMOLED, glass, blur, transparency, radius, motion & font scale
     val activeSkin = remember(
+        resolvedSkinId,
         themeColors.isDark,
         isAmoled,
         accent,
@@ -141,7 +152,8 @@ fun OniPlayerTheme(
         clampedFontScale,
         reduceMotion
     ) {
-        val baseSkin = DefaultSkin.createSkin(
+        val baseSkin = OniSkinRegistry.createSkin(
+            skinId = resolvedSkinId,
             isDark = themeColors.isDark,
             accentColor = accent,
             accentSecondary = secondary,

@@ -82,7 +82,7 @@ fun OniShuffleButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(CircleShape)
+            .clip(OniSkin.playbackControls.tertiaryShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true, radius = size / 2),
@@ -153,7 +153,7 @@ fun OniRepeatButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .clip(CircleShape)
+            .clip(OniSkin.playbackControls.tertiaryShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = ripple(bounded = true, radius = size / 2),

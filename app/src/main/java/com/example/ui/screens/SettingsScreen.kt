@@ -72,6 +72,7 @@ fun SettingsScreen(viewModel: MusicPlayerViewModel) {
         SettingsNavigator.consume()
     }
 
+    val skinId by viewModel.skinId.collectAsStateWithLifecycle()
     val selectedThemeOption by viewModel.selectedThemeOption.collectAsStateWithLifecycle()
     val nextSongDelaySeconds by viewModel.nextSongDelaySeconds.collectAsStateWithLifecycle()
     val crossfadeEnabled by viewModel.crossfadeEnabled.collectAsStateWithLifecycle()
@@ -83,7 +84,8 @@ fun SettingsScreen(viewModel: MusicPlayerViewModel) {
     val songs by viewModel.allSongs.collectAsStateWithLifecycle()
     val playerSettings by rememberPlayerSettings()
 
-    val appearanceValue = "$selectedThemeOption theme"
+    val activeSkinName = com.example.ui.theme.OniSkinRegistry.metadataFor(skinId).name
+    val appearanceValue = "$activeSkinName • $selectedThemeOption"
     val transitionValue = when {
         crossfadeEnabled -> "Crossfade ${crossfadeDurationSeconds}s"
         nextSongDelaySeconds > 0 -> "Delay ${nextSongDelaySeconds}s"

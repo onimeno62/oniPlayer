@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.example.data.preferences.oniSettingsDataStore
+import com.example.ui.theme.DefaultSkin
+import com.example.ui.theme.OniSkinRegistry
 import com.example.ui.theme.OniTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +31,9 @@ internal class AppearancePreferencesDelegate(
 ) {
     private val _currentTheme = MutableStateFlow(OniTheme.HIGH_DENSITY)
     val currentTheme: StateFlow<OniTheme> = _currentTheme.asStateFlow()
+
+    private val _skinId = MutableStateFlow(DefaultSkin.ID)
+    val skinId: StateFlow<String> = _skinId.asStateFlow()
 
     private val _selectedThemeOption = MutableStateFlow("Dark")
     val selectedThemeOption: StateFlow<String> = _selectedThemeOption.asStateFlow()
@@ -79,6 +84,7 @@ internal class AppearancePreferencesDelegate(
     val playerBottomNav: StateFlow<Boolean> = _playerBottomNav.asStateFlow()
 
     fun applyFromPreferences(preferences: Preferences) {
+        _skinId.value = OniSkinRegistry.normalizeId(preferences[SKIN_ID_KEY])
         _selectedThemeOption.value = preferences[THEME_OPTION_KEY] ?: "Dark"
         _customAccentColor.value = preferences[ACCENT_COLOR_KEY] ?: "#3B73E3"
         _materialYouEnabled.value = preferences[MATERIAL_YOU_KEY] ?: false
@@ -103,6 +109,12 @@ internal class AppearancePreferencesDelegate(
 
     fun updateThemeFromOption(option: String, isSystemDark: Boolean) {
         _currentTheme.value = resolveTheme(option, isSystemDark)
+    }
+
+    fun setSkinId(id: String) {
+        val normalized = OniSkinRegistry.normalizeId(id)
+        _skinId.value = normalized
+        persist("skin id") { it[SKIN_ID_KEY] = normalized }
     }
 
     fun setThemeOption(option: String, isSystemDark: Boolean) {
@@ -193,6 +205,7 @@ internal class AppearancePreferencesDelegate(
     }
 
     fun resetDefaults() {
+        setSkinId(DefaultSkin.ID)
         setThemeOption("Dark", false)
         setCustomAccentColor("#3B73E3")
         setMaterialYouEnabled(false)
@@ -214,6 +227,7 @@ internal class AppearancePreferencesDelegate(
     suspend fun exportJson(): JSONObject {
         val prefs = application.oniSettingsDataStore.data.first()
         return JSONObject().apply {
+            prefs[SKIN_ID_KEY]?.let { put("skin_id", it) }
             prefs[THEME_OPTION_KEY]?.let { put("theme_option", it) }
             prefs[ACCENT_COLOR_KEY]?.let { put("accent_color_hex", it) }
             prefs[MATERIAL_YOU_KEY]?.let { put("material_you_enabled", it) }
@@ -242,6 +256,7 @@ internal class AppearancePreferencesDelegate(
 
     suspend fun importJson(source: JSONObject) {
         application.oniSettingsDataStore.edit { prefs ->
+            if (source.has("skin_id")) prefs[SKIN_ID_KEY] = OniSkinRegistry.normalizeId(source.optString("skin_id"))
             if (source.has("theme_option")) prefs[THEME_OPTION_KEY] = source.getString("theme_option")
             if (source.has("accent_color_hex")) prefs[ACCENT_COLOR_KEY] = source.getString("accent_color_hex")
             if (source.has("material_you_enabled")) prefs[MATERIAL_YOU_KEY] = source.getBoolean("material_you_enabled")
@@ -281,6 +296,7 @@ internal class AppearancePreferencesDelegate(
     companion object {
         private const val TAG = "AppearancePrefs"
 
+        val SKIN_ID_KEY = stringPreferencesKey("skin_id")
         val THEME_OPTION_KEY = stringPreferencesKey("theme_option")
         val ACCENT_COLOR_KEY = stringPreferencesKey("accent_color_hex")
         val MATERIAL_YOU_KEY = booleanPreferencesKey("material_you_enabled")

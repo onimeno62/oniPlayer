@@ -102,6 +102,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     private val appearancePrefs = AppearancePreferencesDelegate(application, viewModelScope)
 
+    val skinId: StateFlow<String> get() = appearancePrefs.skinId
     val currentTheme: StateFlow<OniTheme> get() = appearancePrefs.currentTheme
     val selectedThemeOption: StateFlow<String> get() = appearancePrefs.selectedThemeOption
     val customAccentColor: StateFlow<String> get() = appearancePrefs.customAccentColor
@@ -722,6 +723,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         _pendingSearchLaunch.value = null
     }
 
+    fun setSkinId(id: String) = appearancePrefs.setSkinId(id)
     fun setTheme(theme: OniTheme) = appearancePrefs.setTheme(theme)
     fun updateThemeFromOption(option: String, isSystemDark: Boolean) = appearancePrefs.updateThemeFromOption(option, isSystemDark)
     fun setThemeOption(option: String, isSystemDark: Boolean) = appearancePrefs.setThemeOption(option, isSystemDark)
