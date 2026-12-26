@@ -5,8 +5,6 @@ name: oniPlayer APK Release (stable debug signing)
 on:
   push:
     branches: [main]
-    paths:
-      - ".github/workflows/experimental-release.yml"
   workflow_dispatch:
 
 permissions:
